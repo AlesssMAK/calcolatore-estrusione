@@ -1,5 +1,5 @@
 import type { CompanyCalc } from './sharedCalc';
-import { activeCompanySlug } from './catalog';
+import { hasCompanyConnection } from './companyCode';
 
 // The Produzione page as the app's start page — a per-device switch (next to
 // "Listino") — and the company calc it hands to the calculator to open.
@@ -22,14 +22,15 @@ export function saveProductionStart(on: boolean): void {
   }
 }
 
-// Decided once, as the app loads: it opens on the calculator's address (of a
-// company — the page needs one) with the switch on → the Produzione page.
+// Decided once, as the app loads: it opens on the calculator's address, on a
+// device connected to a company (the page needs one), with the switch on →
+// the Produzione page.
 // Only that first time — after it, the calculator opens normally (a calc
 // picked on the page, "← Produzione" and back).
 const launchesOnProduction =
   typeof window !== 'undefined' &&
   window.location.pathname === '/' &&
-  activeCompanySlug() !== null &&
+  hasCompanyConnection() &&
   loadProductionStart();
 let launchDone = false;
 

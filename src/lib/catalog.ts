@@ -1,5 +1,4 @@
 import { supabase } from './supabase';
-import { loadInstalledCompany } from './installedCompany';
 import type { WeekendDay, WeekdayKey, WeekSchedule } from '../types';
 import { normalizePauseReasons, type PauseReason } from './pauseReasons';
 import { normalizeMarkings, type Marking } from './markings';
@@ -7,8 +6,11 @@ export type { WeekdayKey, WeekSchedule } from '../types';
 
 export interface Company {
   id: string;
+  /** Its name in links (?company=…): a hint, it opens nothing by itself. */
   slug: string;
   name: string;
+  /** The code this device is connected with (lib/companyCode). */
+  code: string;
 }
 
 export type CalcModes = 'sheets' | 'profiles' | 'both';
@@ -23,7 +25,7 @@ export const WEEKDAY_KEYS: WeekdayKey[] = [
 ];
 
 /** Per-company settings, configured in /admin and consumed by the calculator
- *  opened via ?company=<slug>. */
+ *  of a device connected to the company (lib/companyCode). */
 export interface CompanySettings {
   /** Which calculator tabs to show. */
   modes: CalcModes;
@@ -145,51 +147,77 @@ export function sortProductsNaturally(items: CatalogProduct[]): CatalogProduct[]
   });
 }
 
-// URL-only on the site: the catalog is loaded only when ?company=<slug> is
-// present in the URL. Nothing is persisted for it, so the default link
-// (calc.app/) is always a clean calculator. Companies share their full
-// `?company=...` link with their employees as a bookmark.
-// The installed app has no address bar: the company it was connected to comes
-// first there (lib/installedCompany).
-export function activeCompanySlug(): string | null {
-  if (typeof window === 'undefined') return null;
-  return (
-    loadInstalledCompany() ??
-    new URLSearchParams(window.location.search).get('company')
-  );
+/** What the calculator loads for the company this device is connected to. */
+export interface CompanyCatalog {
+  company: Company;
+  products: CatalogProduct[];
+  settings: CompanySettings;
 }
 
-export async function fetchCompanyBySlug(slug: string): Promise<Company | null> {
+/** The answer of the server about a code: the company, a code that opens
+ *  nothing (wrong, or changed with «Nuovo Codice»), or no answer (offline). */
+export type CodeLookup =
+  | { found: CompanyCatalog }
+  | { found: null; reason: 'invalid' | 'error' };
+
+/** The company a code opens, with its products and settings (one call:
+ *  company_by_code — the tables themselves aren't readable from the browser). */
+export async function fetchCompanyByCode(code: string): Promise<CodeLookup> {
+  if (!supabase) return { found: null, reason: 'error' };
+  const { data, error } = await supabase.rpc('company_by_code', { p_code: code });
+  if (error) {
+    console.error('[catalog] company_by_code failed', error);
+    return { found: null, reason: 'error' };
+  }
+  const row = data as {
+    company?: { id: string; slug: string; name: string };
+    products?: CatalogProduct[];
+    settings?: unknown;
+  } | null;
+  if (!row?.company) return { found: null, reason: 'invalid' };
+  return {
+    found: {
+      company: { ...row.company, code },
+      // Natural order (U4 < U10), which the database's own doesn't give.
+      products: sortProductsNaturally(Array.isArray(row.products) ? row.products : []),
+      settings: normalizeCompanySettings(row.settings),
+    },
+  };
+}
+
+/** While the old links still work (step 1 of the codes): the code of the
+ *  company a device reached by its link — null once that's over (the server
+ *  no longer has company_code_for_slug) or for an unknown name, 'error' when
+ *  there was no answer. */
+export async function codeForSlug(slug: string): Promise<string | null | 'error'> {
+  if (!supabase) return 'error';
+  const { data, error } = await supabase.rpc('company_code_for_slug', { p_slug: slug });
+  if (error) return error.code === 'PGRST202' ? null : 'error';
+  return typeof data === 'string' && data ? data : null;
+}
+
+/** The admin's company code (admin page; the database shows it only to the
+ *  company's admin and the super-admin). Null when it can't be read. */
+export async function fetchCompanyCode(companyId: string): Promise<string | null> {
   if (!supabase) return null;
   const { data, error } = await supabase
-    .from('companies')
-    .select('id, slug, name')
-    .eq('slug', slug)
+    .from('company_codes')
+    .select('code')
+    .eq('company_id', companyId)
     .maybeSingle();
-  if (error) {
-    // eslint-disable-next-line no-console
-    console.error('[catalog] fetchCompanyBySlug failed', error);
-    return null;
-  }
-  return data;
+  if (error || !data) return null;
+  return (data as { code: string }).code;
 }
 
-export async function fetchProductsForCompany(
-  companyId: string,
-): Promise<CatalogProduct[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('products')
-    .select('id, name, category, speed_m_per_min, cavity')
-    .eq('company_id', companyId);
-  if (error) {
-    // eslint-disable-next-line no-console
-    console.error('[catalog] fetchProductsForCompany failed', error);
-    return [];
-  }
-  // Sort client-side with natural ordering (U4 < U10) — PostgreSQL's ORDER BY
-  // would do plain lexicographic sort which puts U10 before U4.
-  return sortProductsNaturally((data ?? []) as CatalogProduct[]);
+/** «Nuovo Codice»: the new code, or null when it wasn't changed. Every device
+ *  connected with the old one has to be connected again. */
+export async function regenerateCompanyCode(companyId: string): Promise<string | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('regenerate_company_code', {
+    p_company: companyId,
+  });
+  if (error || typeof data !== 'string') return null;
+  return data;
 }
 
 export async function fetchCompanySettings(

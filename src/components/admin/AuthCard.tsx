@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /** The sign-in pages' centred card, with the way back to the calculator — a
- *  full load (the catalog reads ?company= when the app loads). */
+ *  full load (the catalog loads as the app starts). */
 export default function AuthCard({
   children,
   backHref = '/',

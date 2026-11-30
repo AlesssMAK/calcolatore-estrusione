@@ -36,7 +36,7 @@ function CompanyReportModal({ onClose, onOpen }: Props) {
   useEffect(() => {
     if (!company) return;
     let cancelled = false;
-    void fetchCompanyCalcs(company.slug).then((list) => {
+    void fetchCompanyCalcs(company.code).then((list) => {
       if (!cancelled) {
         setCalcs(list.filter((c) => !c.payload.values?.settings.frozen));
       }

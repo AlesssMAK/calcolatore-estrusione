@@ -6,9 +6,9 @@ import CompanyConnect from './CompanyConnect';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useCatalog } from '../contexts/CatalogContext';
 import { clearDraft } from '../lib/formDraft';
-import { isInstalledApp } from '../lib/installedCompany';
+import { clearCompanyCode } from '../lib/companyCode';
 import { loadProductionStart, saveProductionStart } from '../lib/productionView';
-import { CalcIcon, ProductionIcon } from './ActionIcons';
+import { CalcIcon, CloseIcon, ProductionIcon } from './ActionIcons';
 
 interface Props {
   /** Heading text. Defaults to the app title (calculator). */
@@ -26,8 +26,8 @@ function Header({ title, homeHref, production }: Props) {
   const { t } = useTranslation();
   const { company, loading, error } = useCatalog();
   const heading = title ?? t('app.title');
-  // Keep the active company link (?company=<slug>) when going home, so the
-  // logo returns to the company calculator, not the base one.
+  // The company's name stays in the address going home (the install's name
+  // on Android comes from it); the company itself comes with the device's code.
   const base = homeHref ?? '/';
   const homeUrl = company
     ? `${base}?company=${encodeURIComponent(company.slug)}`
@@ -36,8 +36,15 @@ function Header({ title, homeHref, production }: Props) {
   // logo for ~2 s. A normal tap still goes home.
   const navigate = useNavigate();
   const adminPress = useLongPress(() => navigate('/admin'));
-  // The installed app can't be given a company link: it gets one here.
-  const canConnect = !company && !loading && isInstalledApp();
+  // No company on this device: it's connected here, with the company's code.
+  const canConnect = !company && !loading;
+  // «Scollega»: back to the plain calculator (a shared computer, another
+  // company); the code is needed again to come back.
+  const disconnect = () => {
+    if (!company || !window.confirm(t('company.disconnectConfirm', { name: company.name }))) return;
+    clearCompanyCode();
+    window.location.assign('/');
+  };
 
   return (
     <header className="no-print border-b border-neutral-200 bg-white">
@@ -74,17 +81,26 @@ function Header({ title, homeHref, production }: Props) {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 pb-2 sm:px-4">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {company && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 py-1 pr-1 pl-2.5 text-xs font-medium text-brand-700">
                 <span aria-hidden>🏷</span>
                 <span className="text-ink-soft">Listino:</span>
                 <span className="font-semibold text-brand-700">{company.name}</span>
+                <button
+                  type="button"
+                  onClick={disconnect}
+                  title={t('company.disconnect')}
+                  aria-label={t('company.disconnect')}
+                  className="flex h-5 w-5 items-center justify-center rounded-full text-ink-soft transition hover:bg-brand-100 hover:text-danger focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:outline-none"
+                >
+                  <CloseIcon className="h-3 w-3" />
+                </button>
               </span>
             )}
             {!company && loading && (
               <span className="text-xs text-ink-soft">Caricamento listino…</span>
             )}
             {error && !company && (
-              <span className="text-xs font-medium text-danger">⚠ {error}</span>
+              <span className="text-xs font-medium text-danger">⚠ {t(error)}</span>
             )}
             {canConnect && (
               <CompanyConnect

@@ -96,7 +96,7 @@ Two extra tools ship alongside the calculator:
   modal with body scroll-lock.
 - **Per-company 7-day schedule**: when a company defines a full weekly schedule in the admin
   panel it becomes the source of truth for **every** day (overriding the Mon–Fri default). The
-  base link (no `?company=`) keeps the default + the local weekend toggle.
+  calculator without a company keeps the default + the local weekend toggle.
 
 The scheduler ([`src/utils/calculator.ts`](src/utils/calculator.ts)) is built on a general
 working-intervals model (`workingIntervals(dow, work)` → `nextWorkingInstant` →
@@ -237,8 +237,14 @@ highlighted). Date / time / shift aren't in the QR: the marker adds them itself.
 ### Catalog (Listino)
 
 - Per-company product catalog stored in Supabase (`companies` + `products` tables, RLS-protected).
-- Activated by URL: `?company=<slug>` (e.g. `…/?company=akra-plast`). The clean root URL stays a
-  stand-alone calculator without a listino — nothing is persisted in `localStorage`.
+- Activated by the company's **secret code** (e.g. `K7QM-4XPR`), typed once on a device in
+  **«Collega Azienda»** (header, browser and installed app alike) and kept there
+  ([`src/lib/companyCode.ts`](src/lib/companyCode.ts), `localStorage` `calc.companyCode`); **✕** on
+  the Listino pill («Scollega») disconnects the device. Without a code it's a stand-alone
+  calculator. The company's name in a link (`?company=<slug>`) opens nothing by itself: while
+  step 1 of the codes is live, a device reached by such a link (or an app installed with one)
+  swaps it for the code by itself (`company_code_for_slug`); after step 2 it asks for the code.
+  A code changed by the admin («Nuovo Codice») is dropped and asked for again.
 - A pill badge in the header shows `🏷 Listino: <Company name>` when a catalog is loaded.
 - Each product has a name, category (`sheets`/`profiles`), speed (m/min), and optional cavity.
   Picking a product auto-fills the order's `Velocità` (and cavity for profiles).
@@ -249,8 +255,10 @@ highlighted). Date / time / shift aren't in the QR: the marker adds them itself.
 
 - Email + password login (`/admin/login`), backed by Supabase Auth. Session persists across
   reloads. The header shows `Admin · <company name>` + the signed-in email, and a strip below it
-  with the full shareable calculator URL (`/?company=<slug>`) + a **📋 Copia** button. The
-  `Calcolatore` button links to that company's calculator.
+  with the **company code** (`K7QM-4XPR`, from `company_codes` — readable only by the company's
+  admin and the super-admin) + **Copia** + **Nuovo Codice** (`regenerate_company_code`: every
+  device has to connect again). The `Calcolatore` button connects this device with the code and
+  opens that company's calculator.
 - **Prodotti** tab: list of catalog products with `+ Aggiungi prodotto`, `✎ Modifica`,
   `🗑 Elimina`. An admin is mapped to exactly one company through `public.admins` and sees only
   their own catalog (enforced by Row Level Security on Postgres).
@@ -276,7 +284,7 @@ highlighted). Date / time / shift aren't in the QR: the marker adds them itself.
   twice, Cloudflare **Turnstile** anti-bot check. The address is confirmed through an emailed link
   (`/admin/conferma#t=…`, 48 h; the token lives in the hash and is removed from the address bar);
   then the super-admin gets an email and approves or rejects in *Aziende*; the company gets an
-  email either way. Until approved the company is `pending`: its `?company=` link doesn't open and
+  email either way. Until approved the company is `pending`: its code doesn't open it and
   its admin sees only «In attesa di approvazione». Without `VITE_TURNSTILE_SITE_KEY` in the build
   there's no sign-up (no link; the page says it's unavailable).
 - **Password**: «Password dimenticata?» on the login page (email link → `/admin/reset`), «Cambia
@@ -284,8 +292,8 @@ highlighted). Date / time / shift aren't in the QR: the marker adds them itself.
 
 ### Per-company settings
 
-Stored per company in a Supabase `company_settings` table (a JSONB blob, RLS: public read /
-company-admin write), read by the calculator via `?company=<slug>`:
+Stored per company in a Supabase `company_settings` table (a JSONB blob, RLS: company-admin read /
+write), read by the calculator with the company code (`company_by_code`):
 
 - **`modes`** — `both` / `sheets` / `profiles`: which calculator tabs the company shows.
 - **`showPiramide`** — whether the Piramide page + links are visible. **Off by default** (Piramide
@@ -296,8 +304,9 @@ company-admin write), read by the calculator via `?company=<slug>`:
 - **`schedule`** — an optional full 7-day working schedule (per-day `enabled / 24h / start-end`,
   30-minute slots). When present it drives the scheduler for the whole week.
 
-The active company link (`?company=<slug>`) is preserved across navigation (logo, footer, Piramide
-links, back link) so a reload keeps the company context.
+The company's name (`?company=<slug>`) rides along across navigation (logo, footer, Piramide
+links, back link) — only a hint now: the install's name on Android (`/api/manifest`, via
+`company_public_name`); the company itself comes with the device's code.
 
 ### UX touches
 
@@ -343,9 +352,19 @@ links, back link) so a reload keeps the company context.
 ### Backend (Supabase)
 
 - **Database** (Postgres): `companies`, `products`, `admins`, `company_settings` tables with Row
-  Level Security. The anonymous role can read `companies` / `products` / `company_settings`
-  (anyone with the URL sees the catalog + settings); writes are restricted to authenticated admins
-  of the matching company. Super-admins (`admins.is_super=true`) have full CRUD.
+  Level Security; writes are restricted to authenticated admins of the matching company.
+  Super-admins (`admins.is_super=true`) have full CRUD.
+- **Company codes** ([`supabase/sql/2026-11-30-company-code-1.sql`](supabase/sql/2026-11-30-company-code-1.sql),
+  then [`…-2.sql`](supabase/sql/2026-11-30-company-code-2.sql)): `company_codes` (one random
+  8-character code per company, no look-alikes 0/O/1/I/L; made by a trigger for new companies). The
+  calculator reaches its company only with the code: `company_by_code` (company + settings +
+  products), `get_company_calcs_delta_by_code` / `get_company_calcs_by_code`,
+  `update_company_calc_by_code` (an «editable by anyone» calc: only that company's devices),
+  `set_company_publish_by_code` (publish needs the code, unpublish only the calc's token). Step 1
+  adds all of it and `company_code_for_slug` (the transition: a link swapped for the code); step 2
+  drops that, revokes the slug-based functions from the browser and adds RESTRICTIVE read policies
+  so `companies` / `products` / `company_settings` can't be read with the public key any more
+  (only by the company's admin and the super-admin).
 - **`shared_calcs`** (share links + live sync): `id text PK`, `payload jsonb` (`< 200 KB` check),
   `created_at`, `updated_at`, `version int`, `edit_token uuid`. The anon role may **INSERT** (create
   links) but has **no SELECT policy** — the table can't be enumerated/dumped through the public anon
@@ -356,11 +375,11 @@ links, back link) so a reload keeps the company context.
   (`purge-old-shared-calcs`, 03:00 UTC) deletes rows not updated in 90 days. (The payload-only
   `get_shared_calc` is kept for backward compatibility.)
 - **Company lists** (Produzione re-reads every minute): `get_company_calcs_delta(p_company, p_known)`
-  ([`supabase/sql/2026-11-24-company-calcs-delta.sql`](supabase/sql/2026-11-24-company-calcs-delta.sql))
-  reads through `get_company_calcs` but sends a calc's payload only when its version differs from
-  what the app says it has (`{ id: version }`); `loadCompanyCalcs` keeps the list in memory per
-  company and fills in the rest (~115 KB → ~1 KB a read for 11 calcs). Falls back to
-  `get_company_calcs` while the database doesn't have it.
+  ([`supabase/sql/2026-11-24-company-calcs-delta.sql`](supabase/sql/2026-11-24-company-calcs-delta.sql),
+  called through `get_company_calcs_delta_by_code`) reads through `get_company_calcs` but sends a
+  calc's payload only when its version differs from what the app says it has (`{ id: version }`);
+  `loadCompanyCalcs` keeps the list in memory per company and fills in the rest (~115 KB → ~1 KB a
+  read for 11 calcs).
 - **Auth**: email/password, sessions stored in `localStorage` for admin persistence.
 - **Edge Functions**: `create-company`, `update-company`, `delete-company` — run on Deno with the
   service-role key (never exposed to the browser). `company_settings` needs no Edge Function — it
@@ -524,7 +543,7 @@ local `npm run build` (plus `npm run test`) is the right pre-push check.
 ```
 src/
 ├── components/
-│   ├── Header.tsx                # logo (keeps ?company=) + lang switcher + 🏷 Listino pill
+│   ├── Header.tsx                # logo + lang switcher + 🏷 Listino pill (✕ Scollega) / Collega Azienda
 │   ├── LanguageSwitcher.tsx
 │   ├── Tabs.tsx                  # Sheets / Profiles + Piramide / Marcatura links + settings button
 │   ├── GlobalSettingsPanel.tsx   # 4 toggles (manualStart / gaps / productName / weekend)
@@ -605,8 +624,8 @@ Supabase Edge Functions live outside the repo (deployed via Supabase Dashboard /
 - **Zod resolver strips unknown keys**: any new field on `Order` / `ProducedEntry` *must* be
   declared in `producedEntrySchema` / `orderSchema` — otherwise the resolver discards it right
   after `useFieldArray.append({ extra })` and the state silently loses the tag.
-- **Catalog `loading` guard**: `CatalogContext.loading` initialises to `true` when a `?company=`
-  slug is present, so route guards (Piramide) wait for the real settings instead of acting on the
+- **Catalog `loading` guard**: `CatalogContext.loading` initialises to `true` when the device
+  has a company code (or an old company link to swap for one), so route guards (Piramide) wait for the real settings instead of acting on the
   defaults on the first render (which would wrongly redirect on a hard reload).
 - **Mobile DatePicker**: `withPortal` is enabled only below 480 px via `useMediaQuery`; the body is
   locked (`position: fixed`) to prevent background scroll under the modal.

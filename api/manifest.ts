@@ -17,19 +17,26 @@ interface Manifest {
   [key: string]: unknown;
 }
 
-/** The company's display name; null when it can't be told. */
+/** The company's display name; null when it can't be told. Only the name: the
+ *  companies themselves aren't readable with the public key (the
+ *  company_public_name function, supabase/sql/2026-11-30-company-code-1.sql). */
 async function companyName(slug: string): Promise<string | null> {
   const url = process.env.VITE_SUPABASE_URL;
   const key = process.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
   try {
-    const res = await fetch(
-      `${url}/rest/v1/companies?slug=eq.${encodeURIComponent(slug)}&select=name&limit=1`,
-      { headers: { apikey: key, authorization: `Bearer ${key}` } },
-    );
+    const res = await fetch(`${url}/rest/v1/rpc/company_public_name`, {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        authorization: `Bearer ${key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ p_slug: slug }),
+    });
     if (!res.ok) return null;
-    const rows = (await res.json()) as { name?: string }[];
-    return rows[0]?.name ?? null;
+    const name = (await res.json()) as unknown;
+    return typeof name === 'string' && name ? name : null;
   } catch {
     return null;
   }

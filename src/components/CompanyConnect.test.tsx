@@ -1,16 +1,32 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchCompanyBySlug } from '../lib/catalog';
+import {
+  DEFAULT_COMPANY_SETTINGS,
+  fetchCompanyByCode,
+  type CodeLookup,
+} from '../lib/catalog';
 import CompanyConnect from './CompanyConnect';
 
-vi.mock('../lib/catalog', async (importActual) => ({
+vi.mock('../lib/catalog', async importActual => ({
   ...(await importActual<typeof import('../lib/catalog')>()),
-  fetchCompanyBySlug: vi.fn(),
+  fetchCompanyByCode: vi.fn(),
 }));
-const lookup = vi.mocked(fetchCompanyBySlug);
+const lookup = vi.mocked(fetchCompanyByCode);
 
-const KEY = 'calc.installedCompany';
+const KEY = 'calc.companyCode';
 const reload = vi.fn();
+const AKRA: CodeLookup = {
+  found: {
+    company: {
+      id: 'c1',
+      slug: 'akra-plast',
+      name: 'Akraplast',
+      code: 'K7QM4XPR',
+    },
+    products: [],
+    settings: DEFAULT_COMPANY_SETTINGS,
+  },
+};
 
 /** Open the window. No i18n instance here: labels are their keys. */
 function open() {
@@ -18,7 +34,8 @@ function open() {
   fireEvent.click(screen.getByRole('button', { name: /company\.connect$/ }));
   return screen.getByRole('textbox');
 }
-const confirm = () => screen.getByRole('button', { name: 'company.connectConfirm' });
+const confirm = () =>
+  screen.getByRole('button', { name: 'company.connectConfirm' });
 function send(field: HTMLElement, text: string) {
   fireEvent.change(field, { target: { value: text } });
   fireEvent.click(confirm());
@@ -35,35 +52,53 @@ describe('Collega Azienda', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps the company of a link and reloads on it', async () => {
-    lookup.mockResolvedValue({ id: 'c1', slug: 'akra-plast', name: 'Akraplast' });
-    send(open(), 'https://extrusion-calculator.com/?company=akra-plast');
+  it('keeps the code of a company and reloads on it', async () => {
+    lookup.mockResolvedValue(AKRA);
+    send(open(), 'K7QM-4XPR');
     await waitFor(() => expect(reload).toHaveBeenCalledOnce());
-    expect(lookup).toHaveBeenCalledWith('akra-plast');
-    expect(localStorage.getItem(KEY)).toBe('akra-plast');
+    expect(lookup).toHaveBeenCalledWith('K7QM4XPR');
+    expect(localStorage.getItem(KEY)).toBe('K7QM4XPR');
   });
 
-  it('takes the code too', async () => {
-    lookup.mockResolvedValue({ id: 'c1', slug: 'akra-plast', name: 'Akraplast' });
-    send(open(), ' Akra-plast ');
+  it('however it was typed', async () => {
+    lookup.mockResolvedValue(AKRA);
+    send(open(), ' k7qm 4xpr ');
     await waitFor(() => expect(reload).toHaveBeenCalledOnce());
-    expect(lookup).toHaveBeenCalledWith('akra-plast');
+    expect(lookup).toHaveBeenCalledWith('K7QM4XPR');
   });
 
-  it('an unknown company is not kept, and what was typed stays', async () => {
-    lookup.mockResolvedValue(null);
+  it('a code that opens nothing is not kept, and what was typed stays', async () => {
+    lookup.mockResolvedValue({ found: null, reason: 'invalid' });
     const field = open();
-    send(field, 'nope');
-    expect(await screen.findByRole('alert')).toHaveTextContent('company.connectFailed');
+    send(field, 'K7QM-4XPA');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'company.connectFailed'
+    );
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(reload).not.toHaveBeenCalled();
-    expect(field).toHaveValue('nope');
+    expect(field).toHaveValue('K7QM-4XPA');
     expect(field).toBeEnabled();
   });
 
-  it('what is no link or code is not even looked up', () => {
-    send(open(), 'https://extrusion-calculator.com/');
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+  it('no answer: says so, not that the code is wrong', async () => {
+    lookup.mockResolvedValue({ found: null, reason: 'error' });
+    send(open(), 'K7QM-4XPR');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'company.loadFailed'
+    );
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it.each([
+    'akra-plast',
+    'https://extrusion-calculator.com/?company=akra-plast',
+    'K7QM-4XP',
+    'O0I1-L111',
+  ])('"%s" is no code: not even looked up', text => {
+    send(open(), text);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'company.connectFailed'
+    );
     expect(lookup).not.toHaveBeenCalled();
   });
 
@@ -81,7 +116,7 @@ describe('Collega Azienda', () => {
 
   it('closes without keeping anything', () => {
     const field = open();
-    fireEvent.change(field, { target: { value: 'akra-plast' } });
+    fireEvent.change(field, { target: { value: 'K7QM-4XPR' } });
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(localStorage.getItem(KEY)).toBeNull();

@@ -108,7 +108,7 @@ export default function CompletatiPage() {
   useEffect(() => {
     if (!company) return;
     let cancelled = false;
-    void loadCompanyCalcs(company.slug).then((list) => {
+    void loadCompanyCalcs(company.code).then((list) => {
       if (!cancelled) setCalcs((cur) => list ?? cur ?? []);
     });
     return () => {

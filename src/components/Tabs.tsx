@@ -11,7 +11,7 @@ interface Props {
   modes: CalcModes;
   /** Whether to show the Piramide link. */
   showPiramide: boolean;
-  /** Piramide link target (carries ?company= when a company is active). */
+  /** Piramide link target (with the company's name, when one is connected). */
   piramideHref: string;
   /** Whether to show the Marcatura QR link, and its target. */
   showMarcatura: boolean;

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { fetchCompanyBySlug } from '../lib/catalog';
-import { parseCompanyInput, saveInstalledCompany } from '../lib/installedCompany';
+import { fetchCompanyByCode } from '../lib/catalog';
+import { normalizeCode, saveCompanyCode } from '../lib/companyCode';
 
-/** "Collega Azienda": the installed app without a company gets one, from its
- *  link or code. It's checked first, then the app reloads on it, as it will at
- *  every launch. */
+/** "Collega Azienda": a device without a company (browser or installed app)
+ *  gets one, with the company's secret code (the admin page shows it). It's
+ *  checked first, then the app reloads on it, as it will at every launch. */
 export default function CompanyConnect({ className }: { className: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -25,7 +25,8 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // Why it wasn't connected: a wrong code, or no answer from the server.
+  const [failed, setFailed] = useState<'code' | 'offline' | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -45,20 +46,20 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const slug = parseCompanyInput(text);
-    if (!slug) {
-      setFailed(true);
+    const code = normalizeCode(text);
+    if (!code) {
+      setFailed('code');
       return;
     }
     setBusy(true);
-    setFailed(false);
-    const company = await fetchCompanyBySlug(slug);
-    if (company && saveInstalledCompany(company.slug)) {
+    setFailed(null);
+    const lookup = await fetchCompanyByCode(code);
+    if (lookup.found && saveCompanyCode(code)) {
       window.location.reload();
       return;
     }
     setBusy(false);
-    setFailed(true);
+    setFailed(lookup.found || lookup.reason === 'error' ? 'offline' : 'code');
   };
 
   const btn = 'rounded-md border px-3 py-2 text-sm shadow-sm transition';
@@ -86,23 +87,24 @@ function ConnectModal({ onClose }: { onClose: () => void }) {
             <input
               ref={inputRef}
               type="text"
-              inputMode="url"
-              autoCapitalize="none"
+              autoCapitalize="characters"
               autoCorrect="off"
+              autoComplete="off"
               spellCheck={false}
+              placeholder="K7QM-4XPR"
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
-                setFailed(false);
+                setFailed(null);
               }}
               disabled={busy}
-              aria-invalid={failed}
+              aria-invalid={failed !== null}
               className="mt-1 h-10 w-full rounded-md border border-neutral-300 bg-white px-2 text-base text-ink shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-200 focus:outline-none disabled:opacity-60"
             />
           </label>
           {failed && (
             <p role="alert" className="mt-2 text-xs font-medium text-danger">
-              {t('company.connectFailed')}
+              {t(failed === 'offline' ? 'company.loadFailed' : 'company.connectFailed')}
             </p>
           )}
         </div>

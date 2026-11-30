@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { dateReviver } from './calcHistory';
+import { loadCompanyCode } from './companyCode';
 import type { FormValues } from '../formSchema';
 import type {
   CalculatorMode,
@@ -104,20 +105,20 @@ export async function updateSharedCalc(
 }
 
 /** Publish (or unpublish) a shared calc to a company's shared list — only with
- *  the matching edit token. `editable` lets any company member edit it. Returns
- *  true on success. */
+ *  the matching edit token, and the company's code to publish. `editable` lets
+ *  any company member edit it. Returns true on success. */
 export async function setCompanyPublish(
   id: string,
   token: string,
-  company: string,
+  companyCode: string,
   isPublic: boolean,
   isEditable: boolean,
 ): Promise<boolean> {
   if (!supabase) return false;
-  const { data, error } = await supabase.rpc('set_company_publish', {
+  const { data, error } = await supabase.rpc('set_company_publish_by_code', {
     p_id: id,
     p_token: token,
-    p_company: company,
+    p_code: companyCode,
     p_public: isPublic,
     p_editable: isEditable,
   });
@@ -137,14 +138,17 @@ export async function adminDeleteCompanyCalc(id: string): Promise<boolean> {
   return data === true;
 }
 
-/** Edit a company-published, "editable by anyone" calc — no token needed
- *  (server gates on is_public && is_editable). Returns the new version. */
+/** Edit a company-published, "editable by anyone" calc — no token: this
+ *  device's company code (the server lets only that company's devices change
+ *  it). Returns the new version. */
 export async function updateCompanyCalc(
   id: string,
   payload: SharedPayload,
 ): Promise<number | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase.rpc('update_company_calc', {
+  const code = loadCompanyCode();
+  if (!supabase || !code) return null;
+  const { data, error } = await supabase.rpc('update_company_calc_by_code', {
+    p_code: code,
     p_id: id,
     p_payload: payload,
   });
@@ -161,47 +165,32 @@ export interface CompanyCalc {
   isEditable: boolean;
 }
 
-/** List the calcs a company has published (view + follow). Empty on error. */
+/** List the calcs a company has published (view + follow), by its code.
+ *  Empty on error. */
 export async function fetchCompanyCalcs(
-  company: string,
+  companyCode: string,
 ): Promise<CompanyCalc[]> {
-  return (await loadCompanyCalcs(company)) ?? [];
+  return (await loadCompanyCalcs(companyCode)) ?? [];
 }
 
 /** Like fetchCompanyCalcs, but null when the list couldn't be read (offline /
  *  error) — for callers that conclude something from a calc being absent. */
 export async function loadCompanyCalcs(
-  company: string,
+  companyCode: string,
 ): Promise<CompanyCalc[] | null> {
   if (!supabase) return null;
   // What this app already has of the list: the server sends back only the
   // calcs that are new or changed since (the Produzione page reads the list
   // every minute — mostly the same calcs, ~20 KB each).
-  const known = listCache.get(company);
-  let rows: CompanyRow[] | null = null;
-  if (!deltaMissing) {
-    const { data, error } = await supabase.rpc('get_company_calcs_delta', {
-      p_company: company,
-      p_known: Object.fromEntries(
-        [...(known ?? [])].map(([id, k]) => [id, k.version]),
-      ),
-    });
-    if (error) {
-      if (error.code !== 'PGRST202') return null;
-      // The database doesn't have it yet: the whole list, as before.
-      deltaMissing = true;
-    } else {
-      if (!Array.isArray(data)) return null;
-      rows = data;
-    }
-  }
-  if (!rows) {
-    const { data, error } = await supabase.rpc('get_company_calcs', {
-      p_company: company,
-    });
-    if (error || !Array.isArray(data)) return null;
-    rows = data as CompanyRow[];
-  }
+  const known = listCache.get(companyCode);
+  const { data, error } = await supabase.rpc('get_company_calcs_delta_by_code', {
+    p_code: companyCode,
+    p_known: Object.fromEntries(
+      [...(known ?? [])].map(([id, k]) => [id, k.version]),
+    ),
+  });
+  if (error || !Array.isArray(data)) return null;
+  const rows = data as CompanyRow[];
   const next: CompanyList = new Map();
   const out: CompanyCalc[] = [];
   for (const row of rows) {
@@ -225,7 +214,7 @@ export async function loadCompanyCalcs(
       /* skip malformed rows */
     }
   }
-  listCache.set(company, next);
+  listCache.set(companyCode, next);
   return out;
 }
 
@@ -239,10 +228,8 @@ interface CompanyRow {
 }
 /** A company's list as last read: each calc's version + its payload's JSON. */
 type CompanyList = Map<string, { version: number; json: string }>;
-/** The lists read so far in this app, by company. */
+/** The lists read so far in this app, by company (code). */
 const listCache = new Map<string, CompanyList>();
-/** The database has no get_company_calcs_delta yet (SQL 2026-11-24 not run). */
-let deltaMissing = false;
 
 /** Fetch a shared calculation by id + its sync metadata. Returns null when
  *  missing / on error, so a bad or expired link degrades to the normal empty
