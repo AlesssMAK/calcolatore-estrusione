@@ -118,7 +118,7 @@ function SavedCalculationsButton({
   useEffect(() => {
     if (!open || !company) return;
     let cancelled = false;
-    void checkProduction(company.slug, retentionDays).then((changed) => {
+    void checkProduction(company.code, retentionDays).then((changed) => {
       if (cancelled || !changed) return;
       setItems(loadOwn(retentionDays));
       onProductionChecked?.();

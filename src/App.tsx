@@ -208,8 +208,9 @@ function CalculatorApp() {
   const { settings, company } = useCatalog();
   // ▶ on a paused calc while the line is off / warming up: now or next shift?
   const { ask: askStart, modal: startChoiceModal } = useStartChoice();
-  // Keep the active company link on the Piramide navigation, so a reload of
-  // /piramide doesn't lose ?company= and bounce back to the calculator.
+  // The company's name rides along in the address (the install's name on
+  // Android, public/pwa-boot.js); the company itself comes with the device's
+  // code (lib/companyCode).
   const piramideHref = company
     ? `/piramide?company=${encodeURIComponent(company.slug)}`
     : '/piramide';
@@ -741,7 +742,7 @@ function CalculatorApp() {
     // only compared with it: refresh its Produzione snapshot (and whether it's
     // still listed there).
     if (isOriginal(sync)) {
-      if (company && (await checkProduction(company.slug, settings.savedRetentionDays))) {
+      if (company && (await checkProduction(company.code, settings.savedRetentionDays))) {
         setProductionRev((r) => r + 1);
       }
       return null;
@@ -918,7 +919,7 @@ function CalculatorApp() {
     const done = await publishSaved(
       entry,
       mode,
-      company.slug,
+      company.code,
       settings.maxCompanyShared,
       settings.savedRetentionDays,
     );
@@ -1285,7 +1286,7 @@ function CalculatorApp() {
   // row. Clears the published flags locally so the "Salvati" 🏭 state matches.
   const deleteCompanyCalc = async (c: CompanyCalc) => {
     if (!company) return;
-    const done = await unpublishCompanyCalc(c, company.slug, settings.savedRetentionDays);
+    const done = await unpublishCompanyCalc(c, company.code, settings.savedRetentionDays);
     if (!done) return;
     if (done.sync && editingId === done.localId) setSyncMeta(done.sync);
     setSavedRefreshKey((k) => k + 1);

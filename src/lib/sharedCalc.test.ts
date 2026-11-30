@@ -27,7 +27,7 @@ const answer = (data: unknown, error: unknown = null) => ({ data, error });
 /** What the app said it already has, call by call. */
 const knownSent = () =>
   rpc.mock.calls
-    .filter(([fn]) => fn === 'get_company_calcs_delta')
+    .filter(([fn]) => fn === 'get_company_calcs_delta_by_code')
     .map(([, args]) => (args as { p_known: unknown }).p_known);
 
 describe('loadCompanyCalcs — only what changed comes back', () => {
@@ -103,21 +103,49 @@ describe('loadCompanyCalcs — only what changed comes back', () => {
     expect(knownSent()[2]).toEqual({ a: 1 });
   });
 
-  it('a database without the new function: the whole list, as before', async () => {
+  it('asks with the company code', async () => {
     const loadCompanyCalcs = await load();
-    rpc
-      .mockResolvedValueOnce(
-        answer(null, { code: 'PGRST202', message: 'not found' })
-      )
-      .mockResolvedValueOnce(answer([row('a', 1, 'A')]));
-    expect((await loadCompanyCalcs('acme'))?.map(c => c.id)).toEqual(['a']);
-    rpc.mockResolvedValueOnce(answer([row('a', 1, 'A')]));
-    await loadCompanyCalcs('acme');
-    // Asked once; from then on straight to the old one.
-    expect(rpc.mock.calls.map(([fn]) => fn)).toEqual([
-      'get_company_calcs_delta',
-      'get_company_calcs',
-      'get_company_calcs',
-    ]);
+    rpc.mockResolvedValueOnce(answer([]));
+    await loadCompanyCalcs('K7QM4XPR');
+    expect(rpc).toHaveBeenCalledWith('get_company_calcs_delta_by_code', {
+      p_code: 'K7QM4XPR',
+      p_known: {},
+    });
+  });
+});
+
+describe('changes to the company’s calcs', () => {
+  beforeEach(() => {
+    rpc.mockReset();
+    localStorage.clear();
+  });
+
+  it('an «editable by anyone» calc: with this device’s company code', async () => {
+    const { updateCompanyCalc } = await import('./sharedCalc');
+    const p = payload('A') as never;
+    expect(await updateCompanyCalc('a', p)).toBeNull();
+    expect(rpc).not.toHaveBeenCalled();
+
+    localStorage.setItem('calc.companyCode', 'K7QM4XPR');
+    rpc.mockResolvedValueOnce(answer(7));
+    expect(await updateCompanyCalc('a', p)).toBe(7);
+    expect(rpc).toHaveBeenCalledWith('update_company_calc_by_code', {
+      p_code: 'K7QM4XPR',
+      p_id: 'a',
+      p_payload: p,
+    });
+  });
+
+  it('publishing: with the calc’s token and the company code', async () => {
+    const { setCompanyPublish } = await import('./sharedCalc');
+    rpc.mockResolvedValueOnce(answer(true));
+    expect(await setCompanyPublish('a', 'tok', 'K7QM4XPR', true, false)).toBe(true);
+    expect(rpc).toHaveBeenCalledWith('set_company_publish_by_code', {
+      p_id: 'a',
+      p_token: 'tok',
+      p_code: 'K7QM4XPR',
+      p_public: true,
+      p_editable: false,
+    });
   });
 });

@@ -81,7 +81,7 @@ export default function PageActions({
     const done = await publishSaved(
       entry,
       mode,
-      company.slug,
+      company.code,
       settings.maxCompanyShared,
       retentionDays,
     );

@@ -111,7 +111,7 @@ export function toggleSavedTracking(
 export async function publishSaved(
   entry: SavedCalculation,
   mode: 'view' | 'edit' | 'off',
-  companySlug: string,
+  companyCode: string,
   maxShared: number,
   retentionDays: number,
 ): Promise<{ outcome: 'ok'; sync: SyncMeta } | { outcome: 'limit' | 'failed' }> {
@@ -137,18 +137,18 @@ export async function publishSaved(
   const isPublic = mode !== 'off';
   if (isPublic && (!sync.published || sync.gone) && maxShared > 0) {
     const now = new Date();
-    const existing = (await fetchCompanyCalcs(companySlug)).filter(
+    const existing = (await fetchCompanyCalcs(companyCode)).filter(
       (c) => !isFinished(c.payload, now),
     );
     if (existing.length >= maxShared) return { outcome: 'limit' };
   }
-  let ok = await setCompanyPublish(sync.id, token, companySlug, isPublic, mode === 'edit');
+  let ok = await setCompanyPublish(sync.id, token, companyCode, isPublic, mode === 'edit');
   if (!ok && isPublic && !created) {
     try {
       const doc = await createDoc();
       sync = doc.sync;
       created = doc.payload;
-      ok = await setCompanyPublish(doc.sync.id, doc.sync.token!, companySlug, true, mode === 'edit');
+      ok = await setCompanyPublish(doc.sync.id, doc.sync.token!, companyCode, true, mode === 'edit');
     } catch {
       ok = false;
     }

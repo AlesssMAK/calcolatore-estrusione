@@ -146,13 +146,13 @@ export async function toggleCompanyRunning(
  */
 export async function unpublishCompanyCalc(
   c: CompanyCalc,
-  companySlug: string,
+  companyCode: string,
   retentionDays: number,
 ): Promise<{ localId?: string; sync?: SyncMeta } | null> {
   const local = loadHistory(retentionDays).find((e) => e.sync?.id === c.id && e.sync?.token);
   const token = local?.sync?.token;
   const ok = token
-    ? await setCompanyPublish(c.id, token, companySlug, false, false)
+    ? await setCompanyPublish(c.id, token, companyCode, false, false)
     : await adminDeleteCompanyCalc(c.id);
   if (!ok) return null;
   if (!local?.sync) return {};

@@ -23,6 +23,7 @@ const isPublishedOriginal = (e: SavedCalculation) =>
  * when the list can't be read. Returns true when something changed.
  */
 export async function checkProduction(
+  /** The company's code. */
   company: string,
   retentionDays: number,
 ): Promise<boolean> {

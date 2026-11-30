@@ -92,7 +92,7 @@ function CompanyResultsButton({
   useEffect(() => {
     if (!company) return;
     let cancelled = false;
-    void fetchCompanyCalcs(company.slug).then((list) => {
+    void fetchCompanyCalcs(company.code).then((list) => {
       if (!cancelled) setCount(shown(list).length);
     });
     return () => {
@@ -102,7 +102,7 @@ function CompanyResultsButton({
 
   useEffect(() => {
     if (!open || !company) return;
-    void fetchCompanyCalcs(company.slug).then((list) => {
+    void fetchCompanyCalcs(company.code).then((list) => {
       setItems(shown(list));
       setCount(shown(list).length);
     });

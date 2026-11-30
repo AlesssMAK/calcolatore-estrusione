@@ -90,7 +90,7 @@ export default function ProduzionePage() {
     let cancelled = false;
     const read = () => {
       if (document.visibilityState === 'hidden') return;
-      void loadCompanyCalcs(company.slug).then((list) => {
+      void loadCompanyCalcs(company.code).then((list) => {
         // Offline / error → keep showing the last list.
         if (cancelled || !list) return;
         // A count saved here meanwhile wins over a read started before it.
@@ -251,7 +251,7 @@ export default function ProduzionePage() {
   const removeCalc = async (calc: CompanyCalc) => {
     if (!company) return;
     setBusyId(calc.id);
-    const done = await unpublishCompanyCalc(calc, company.slug, settings.savedRetentionDays);
+    const done = await unpublishCompanyCalc(calc, company.code, settings.savedRetentionDays);
     setBusyId(null);
     if (!done) {
       flashNotice(t('production.saveFailed'));

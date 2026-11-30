@@ -7,23 +7,30 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  activeCompanySlug,
+  codeForSlug,
   DEFAULT_COMPANY_SETTINGS,
-  fetchCompanyBySlug,
-  fetchCompanySettings,
-  fetchProductsForCompany,
+  fetchCompanyByCode,
   type CatalogProduct,
   type Company,
   type CompanySettings,
 } from '../lib/catalog';
+import {
+  clearCompanyCode,
+  hasCompanyConnection,
+  legacyCompanySlug,
+  loadCompanyCode,
+  saveCompanyCode,
+} from '../lib/companyCode';
 
 interface CatalogState {
   company: Company | null;
   products: CatalogProduct[];
-  /** Per-company settings; app defaults when no company link is active. */
+  /** Per-company settings; app defaults when no company is connected. */
   settings: CompanySettings;
   loading: boolean;
-  /** True when a slug exists but the lookup failed (bad slug, offline, etc.). */
+  /** Why there's no company though this device was connected to one — an
+   *  i18n key: the code changed («Nuovo Codice»), the old link no longer
+   *  enough, or no answer (offline). */
   error: string | null;
 }
 
@@ -44,36 +51,47 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   // Start "loading" when there is a company to load so route guards (e.g.
   // Piramide) wait for the real settings instead of acting on the defaults on
   // the very first render (which would wrongly redirect on a hard reload).
-  const [loading, setLoading] = useState(() => activeCompanySlug() !== null);
+  const [loading, setLoading] = useState(hasCompanyConnection);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // One-time cleanup: earlier versions persisted the slug here. Drop it so
-    // returning users don't see a "stuck" listino on the clean URL.
-    try {
-      window.localStorage.removeItem('calc.companySlug');
-    } catch {
-      /* ignore */
-    }
-
-    // On the site the catalog appears only when ?company=<slug> is in the URL:
-    // the default link stays a clean calculator.
-    const slug = activeCompanySlug();
-    if (!slug) return;
+    // The company comes with this device's code; a device reached by the
+    // company's old link swaps it for the code while the server allows it.
+    const stored = loadCompanyCode();
+    const legacy = stored ? null : legacyCompanySlug();
+    if (!stored && !legacy) return;
 
     let cancelled = false;
     setLoading(true);
     setError(null);
     (async () => {
       try {
-        const c = await fetchCompanyBySlug(slug);
+        let code = stored;
+        if (!code && legacy) {
+          const swapped = await codeForSlug(legacy);
+          if (cancelled) return;
+          if (swapped === 'error') {
+            setError('company.loadFailed');
+            return;
+          }
+          if (!swapped) {
+            setError('company.needCode');
+            return;
+          }
+          code = swapped;
+          saveCompanyCode(code);
+        }
+        if (!code) return;
+        const lookup = await fetchCompanyByCode(code);
         if (cancelled) return;
-        if (!c) {
-          setError(`Listino "${slug}" non trovato.`);
-          setCompany(null);
-          setProducts([]);
+        if (!lookup.found) {
+          // A code that opens nothing (changed by the admin) is dropped: the
+          // device asks for the new one. No answer keeps it for next time.
+          if (lookup.reason === 'invalid') clearCompanyCode();
+          setError(lookup.reason === 'invalid' ? 'company.codeChanged' : 'company.loadFailed');
           return;
         }
+        const { company: c, products: items, settings: s } = lookup.found;
         setCompany(c);
         // iOS labels the home-screen icon from this meta. The company itself
         // reaches the install through the manifest (public/pwa-boot.js).
@@ -81,11 +99,6 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           'meta[name="apple-mobile-web-app-title"]',
         );
         if (homeTitle) homeTitle.content = c.name;
-        const [items, s] = await Promise.all([
-          fetchProductsForCompany(c.id),
-          fetchCompanySettings(c.id),
-        ]);
-        if (cancelled) return;
         setProducts(items);
         setSettings(s);
       } finally {

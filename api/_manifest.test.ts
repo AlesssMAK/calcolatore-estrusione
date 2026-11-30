@@ -14,16 +14,18 @@ const base = {
 
 const json = (body: unknown) => new Response(JSON.stringify(body));
 
-/** The site's static manifest, and the company table. */
-function serve(rows: unknown = [{ name: 'Akraplast' }], site: unknown = base) {
+/** The site's static manifest, and the company's name (company_public_name). */
+function serve(name: unknown = 'Akraplast', site: unknown = base) {
   const calls: string[] = [];
-  vi.stubGlobal('fetch', async (input: URL | string) => {
+  const bodies: unknown[] = [];
+  vi.stubGlobal('fetch', async (input: URL | string, init?: RequestInit) => {
     const url = String(input);
     calls.push(url);
-    const answer = url.includes('/rest/v1/') ? rows : site;
+    if (init?.body) bodies.push(JSON.parse(String(init.body)));
+    const answer = url.includes('/rest/v1/') ? name : site;
     return answer instanceof Response ? answer : json(answer);
   });
-  return calls;
+  return Object.assign(calls, { bodies });
 }
 
 const get = (query: string) => GET(new Request(`${SITE}/api/manifest${query}`));
@@ -61,10 +63,13 @@ describe('a company manifest', () => {
     });
   });
 
-  it('escapes the slug, in the lookup and in the address', async () => {
+  it('asks only for the name, and escapes the slug in the address', async () => {
     const calls = serve();
     const res = await get('?company=a%26b%3Dc');
-    expect(calls.find((c) => c.includes('/rest/v1/'))).toContain('slug=eq.a%26b%3Dc&');
+    expect(calls.find((c) => c.includes('/rest/v1/'))).toBe(
+      'https://db.test/rest/v1/rpc/company_public_name',
+    );
+    expect(calls.bodies).toEqual([{ p_slug: 'a&b=c' }]);
     expect((await read(res)).start_url).toBe('/?company=a%26b%3Dc');
   });
 
@@ -77,7 +82,7 @@ describe('a company manifest', () => {
   });
 
   it('an unknown company keeps the generic name', async () => {
-    serve([]);
+    serve(null);
     const body = await read(await get('?company=nope'));
     expect(body.start_url).toBe('/?company=nope');
     expect(body.short_name).toBe('Estrusione');
@@ -103,6 +108,6 @@ describe('a company manifest', () => {
     const res = await get('');
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(`${SITE}/manifest.webmanifest`);
-    expect(calls).toEqual([]);
+    expect([...calls]).toEqual([]);
   });
 });

@@ -125,7 +125,7 @@ function PiramidePage() {
   const { t } = useTranslation();
   const { company, settings } = useCatalog();
   const navigate = useNavigate();
-  // Keep the company link so the back button (and a reload) stays in context.
+  // The company's name rides along in the address (see App's piramideHref).
   const homeHref = company
     ? `/?company=${encodeURIComponent(company.slug)}`
     : '/';

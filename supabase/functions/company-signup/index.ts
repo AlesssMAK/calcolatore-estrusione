@@ -291,7 +291,7 @@ async function confirm(body: Body, reply: Reply) {
         'Nuova azienda in attesa',
         [
           `<strong>${esc(name)}</strong> si è registrata e ha confermato l’email.`,
-          `Email: ${esc(signup.email)}<br>Telefono: ${esc(signup.phone ?? '—')}<br>Link: ${esc(`${APP_ORIGIN}/?company=${company?.slug ?? ''}`)}`,
+          `Email: ${esc(signup.email)}<br>Telefono: ${esc(signup.phone ?? '—')}`,
           'Controlla la richiesta e approvala o rifiutala in Admin → Aziende.',
         ],
         { label: 'Apri Aziende', href: `${APP_ORIGIN}/admin?tab=aziende` }
@@ -343,7 +343,7 @@ async function review(req: Request, body: Body, reply: Reply) {
         [
           `<strong>${esc(company.name)}</strong> è attiva su Extrusion Calculator.`,
           'Accedi al pannello admin con la tua email e la password scelta: aggiungi i prodotti e le impostazioni dell’azienda.',
-          `Il calcolatore della tua azienda: ${esc(`${APP_ORIGIN}/?company=${company.slug}`)}`,
+          `Il calcolatore: ${esc(APP_ORIGIN)}. Nel pannello admin, in alto, trovi il <strong>codice della tua azienda</strong>: chi usa il calcolatore lo inserisce una volta con «Collega Azienda».`,
         ],
         { label: 'Accedi', href: `${APP_ORIGIN}/admin/login` }
       )

@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { companyUrl } from '../lib/appUrl';
 import { useAuth } from '../contexts/AuthContext';
 import {
   DEFAULT_COMPANY_SETTINGS,
+  fetchCompanyCode,
   fetchCompanySettings,
+  regenerateCompanyCode,
   sortProductsNaturally,
   type CatalogProduct,
   type CompanySettings,
 } from '../lib/catalog';
+import { formatCode, loadCompanyCode, saveCompanyCode } from '../lib/companyCode';
 import CompaniesTab from '../components/admin/CompaniesTab';
 import GlobalSettingsModal from '../components/admin/GlobalSettingsModal';
 import ChangePasswordModal from '../components/admin/ChangePasswordModal';
@@ -27,6 +29,7 @@ import {
   KeyIcon,
   LogoutIcon,
   SettingsIcon,
+  SyncIcon,
 } from '../components/ActionIcons';
 import { toolBtnCls, toolIconCls } from '../components/toolButton';
 import MarqueeText from '../components/MarqueeText';
@@ -76,6 +79,9 @@ function AdminPage() {
   } | null>(null);
   const [companyReady, setCompanyReady] = useState(false);
   const [copied, setCopied] = useState(false);
+  // The company's code: what a device is connected with («Collega Azienda»).
+  const [code, setCode] = useState<string | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
 
   const reload = useCallback(async () => {
     if (!supabase || !companyId) return;
@@ -96,6 +102,10 @@ function AdminPage() {
 
   useEffect(() => {
     if (companyId) void fetchCompanySettings(companyId).then(setCompanySettings);
+  }, [companyId]);
+
+  useEffect(() => {
+    if (companyId) void fetchCompanyCode(companyId).then(setCode);
   }, [companyId]);
 
   useEffect(() => {
@@ -133,18 +143,35 @@ function AdminPage() {
   }, [isSuper]);
 
   const calcHref = company ? `/?company=${encodeURIComponent(company.slug)}` : '/';
-  // Always build the shareable link on the canonical production domain, so a
-  // link copied from the admin points there even when the panel is opened on a
-  // preview / localhost / old domain.
-  const calcUrl = companyUrl(company?.slug);
-  const copyCalcUrl = async () => {
+  const copyCode = async () => {
+    if (!code) return;
     try {
-      await navigator.clipboard.writeText(calcUrl);
+      await navigator.clipboard.writeText(formatCode(code));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
       /* clipboard may be unavailable */
     }
+  };
+  // «Nuovo Codice» (a code that got out): every device has to be connected
+  // again with the new one — this one is kept connected.
+  const newCode = async () => {
+    if (!companyId || codeBusy) return;
+    if (
+      !window.confirm(
+        'Creare un nuovo codice? Il codice attuale smette di funzionare: tutti i dispositivi collegati dovranno inserire quello nuovo con «Collega Azienda».',
+      )
+    )
+      return;
+    setCodeBusy(true);
+    const next = await regenerateCompanyCode(companyId);
+    setCodeBusy(false);
+    if (!next) {
+      window.alert('Nuovo codice non creato. Riprova.');
+      return;
+    }
+    if (code && loadCompanyCode() === code) saveCompanyCode(next);
+    setCode(next);
   };
 
   // Redirect / authorization gates
@@ -291,12 +318,15 @@ function AdminPage() {
               <SettingsIcon className={toolIconCls} />
               <span className="hidden sm:inline">Impostazioni</span>
             </button>
-            {/* A full page load, not a router <Link>: the catalog reads
-                ?company= only when the app loads, so an in-app jump from /admin
-                would open the clean calculator — and the load also picks up the
-                products / settings just edited here. */}
+            {/* A full page load, not a router <Link>: the catalog loads only
+                as the app starts — and so it picks up the products / settings
+                just edited here. This device is connected to the company with
+                its code first, so the calculator opens on it. */}
             <a
               href={calcHref}
+              onClick={() => {
+                if (code) saveCompanyCode(code);
+              }}
               aria-label={company ? `Calcolatore ${company.name}` : 'Calcolatore'}
               title={company ? `Calcolatore ${company.name}` : 'Calcolatore'}
               className={toolBtnCls()}
@@ -328,31 +358,47 @@ function AdminPage() {
         </div>
         {company && (
           <div className="border-t border-neutral-200 bg-neutral-50">
-            <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2">
-              <span className="hidden shrink-0 text-xs font-medium text-ink-soft sm:inline">
-                Link calcolatore:
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2">
+              <span className="shrink-0 text-xs font-medium text-ink-soft">
+                Codice azienda:
               </span>
-              <input
-                readOnly
-                value={calcUrl}
-                aria-label="Link calcolatore"
-                onFocus={(e) => e.currentTarget.select()}
-                className="h-8 min-w-0 flex-1 rounded-md border border-neutral-300 bg-white px-2 text-xs text-ink shadow-sm sm:h-9"
-              />
-              <button
-                type="button"
-                onClick={() => void copyCalcUrl()}
-                aria-label={copied ? 'Copiato' : 'Copia'}
-                title={copied ? 'Copiato' : 'Copia'}
-                className={toolBtnCls()}
+              <span
+                title="Chi usa il calcolatore lo inserisce una volta con «Collega Azienda»"
+                className="shrink-0 font-mono text-base font-semibold tracking-wider text-ink select-all"
               >
-                {copied ? (
-                  <CheckIcon className={`${toolIconCls} text-success`} />
-                ) : (
-                  <CopyIcon className={toolIconCls} />
-                )}
-                <span className="hidden sm:inline">{copied ? 'Copiato' : 'Copia'}</span>
-              </button>
+                {code ? formatCode(code) : '—'}
+              </span>
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyCode()}
+                  disabled={!code}
+                  aria-label={copied ? 'Copiato' : 'Copia codice'}
+                  title={copied ? 'Copiato' : 'Copia codice'}
+                  className={toolBtnCls()}
+                >
+                  {copied ? (
+                    <CheckIcon className={`${toolIconCls} text-success`} />
+                  ) : (
+                    <CopyIcon className={toolIconCls} />
+                  )}
+                  <span className="hidden sm:inline">{copied ? 'Copiato' : 'Copia'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void newCode()}
+                  disabled={!code || codeBusy}
+                  aria-label="Nuovo codice"
+                  title="Nuovo codice (quello attuale smette di funzionare)"
+                  className={toolBtnCls()}
+                >
+                  <SyncIcon className={toolIconCls} />
+                  <span className="hidden sm:inline">Nuovo Codice</span>
+                </button>
+              </div>
+              <p className="w-full text-[11px] text-ink-soft">
+                Dallo a chi usa il calcolatore: lo inserisce una volta con «Collega Azienda».
+              </p>
             </div>
           </div>
         )}
