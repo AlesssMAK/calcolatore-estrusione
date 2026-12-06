@@ -39,10 +39,5 @@ create policy company_settings_own_only on public.company_settings
 
 notify pgrst, 'reload schema';
 
--- 4. Check (read-only): with the public key nothing is listed any more.
---    Expected: a count of 0 for each.
-set role anon;
-select 'companies' as t, count(*) from public.companies
-union all select 'products', count(*) from public.products
-union all select 'company_settings', count(*) from public.company_settings;
-reset role;
+-- 4. Check from outside, with the public key (Claude does it): the three
+--    tables list nothing, and get_company_calcs answers «permission denied».
