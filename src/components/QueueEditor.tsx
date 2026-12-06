@@ -1,6 +1,4 @@
-import { format } from 'date-fns';
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { useFormContext } from 'react-hook-form';
+import { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
@@ -23,8 +21,8 @@ import SortableItem from './SortableItem';
 import type { FormValues } from '../formSchema';
 import type { CalculatorMode } from '../types';
 import { liveSchedule } from '../utils/liveSchedule';
-import { blockIndexes } from '../utils/blocks';
-import { fmtPause, pauseColorHex } from '../lib/pauseReasons';
+import { blockIndexes, pauseOf } from '../utils/blocks';
+import PauseChip from './PauseChip';
 import {
   naturalSequence,
   resolveSequence,
@@ -33,12 +31,12 @@ import {
   type SeqStep,
 } from '../utils/queue';
 import MarqueeText from './MarqueeText';
-import BareButton from './BareButton';
-import { CloseIcon } from './ActionIcons';
 
 interface Props {
   mode: CalculatorMode;
-  onClose: () => void;
+  /** The form as it was when «Organizza» opened. */
+  values: FormValues;
+  onCancel: () => void;
   /** Save the arranged sequence (the form decides whether it's still custom). */
   onApply: (seq: SeqStep[]) => void;
 }
@@ -46,36 +44,20 @@ interface Props {
 const stepKey = (s: SeqStep) => `${s.orderIdx}:${s.sizeIdx ?? '*'}`;
 
 /**
- * "Ordine coda": every size of every order in its real production order,
- * re-arrangeable (drag the ⠿ handle, or ↑/↓). Sizes of different orders may
- * follow each other — within a block (orders between two pauses) only: the
- * pauses stay put between the blocks. In the form and results the sizes stay
- * under their order.
+ * «Organizza › Produzione»: every size of every order in its real production
+ * order, re-arrangeable (drag the ⠿ handle, or ↑/↓). Sizes of different orders
+ * may follow each other — within a block (orders between two pauses) only:
+ * the pauses stay put between the blocks. In the form and results the sizes
+ * stay under their order.
  */
-function QueueEditor({ mode, onClose, onApply }: Props) {
+function QueueEditor({ mode, values, onCancel, onApply }: Props) {
   'use no memo';
   const { t } = useTranslation();
-  const { getValues } = useFormContext<FormValues>();
-  // Snapshot of the form when opened — the editor works on it until Applica.
-  const [values] = useState(() => getValues());
   const orders = values.orders ?? [];
   const live = useMemo(() => liveSchedule(values, mode), [values, mode]);
   const [seq, setSeq] = useState<SeqStep[]>(() =>
     resolveSequence(values.settings?.queue, orders),
   );
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -115,31 +97,8 @@ function QueueEditor({ mode, onClose, onApply }: Props) {
     'flex h-8 w-8 items-center justify-center rounded-md border border-neutral-300 bg-white text-sm text-ink-soft shadow-sm transition hover:border-brand-500 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-neutral-300 disabled:hover:text-ink-soft';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('queue.title')}
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative flex max-h-[90vh] w-full max-w-lg flex-col rounded-xl border border-neutral-200 bg-white shadow-xl"
-      >
-        <div className="border-b border-neutral-100 px-4 pt-4 pb-3 sm:px-5">
-          <BareButton
-            onClick={onClose}
-            title={t('actions.close')}
-            iconCls="text-ink-soft group-hover/ib:text-ink group-focus-visible/ib:text-ink"
-            className="absolute top-2 right-2"
-          >
-            <CloseIcon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
-          </BareButton>
-          <h2 className="pr-8 text-base font-semibold text-ink">
-            🔀 {t('queue.title')}
-          </h2>
-          <p className="mt-1 text-xs text-ink-soft">{t('queue.hint')}</p>
-        </div>
+    <>
+        <p className="px-4 pt-3 text-xs text-ink-soft sm:px-5">{t('queue.hint')}</p>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
           <DndContext
@@ -159,9 +118,8 @@ function QueueEditor({ mode, onClose, onApply }: Props) {
                   const b = blockOfStep(s);
                   const pauseAfter =
                     i < seq.length - 1 && blockOfStep(seq[i + 1]) !== b
-                      ? orders[closerOf(b)]
-                      : undefined;
-                  const pauseHex = pauseColorHex(pauseAfter?.gapReason?.color ?? 'grey');
+                      ? pauseOf(orders[closerOf(b)], values.settings?.gapMode)
+                      : null;
                   return (
                     <Fragment key={stepKey(s)}>
                       <SortableItem id={stepKey(s)}>
@@ -234,34 +192,7 @@ function QueueEditor({ mode, onClose, onApply }: Props) {
                           </li>
                         )}
                       </SortableItem>
-                      {pauseAfter && (
-                        <li
-                          className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs text-ink"
-                          style={{ backgroundColor: `${pauseHex}14`, borderColor: `${pauseHex}66` }}
-                        >
-                          <span
-                            aria-hidden
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: pauseHex }}
-                          />
-                          <span className="min-w-0 flex-1 truncate font-medium">
-                            ⏸ {pauseAfter.gapReason?.name ?? t('orders.togglePause')}
-                          </span>
-                          {pauseAfter.gapUntil !== undefined ? (
-                            pauseAfter.gapUntil && (
-                              <span className="shrink-0 text-ink-soft">
-                                → {format(new Date(pauseAfter.gapUntil), 'dd.MM HH:mm')}
-                              </span>
-                            )
-                          ) : (
-                            (pauseAfter.gapAfterMin ?? 0) > 0 && (
-                              <span className="shrink-0 text-ink-soft">
-                                {fmtPause(pauseAfter.gapAfterMin ?? 0)}
-                              </span>
-                            )
-                          )}
-                        </li>
-                      )}
+                      {pauseAfter && <PauseChip pause={pauseAfter} />}
                     </Fragment>
                   );
                 })}
@@ -280,24 +211,20 @@ function QueueEditor({ mode, onClose, onApply }: Props) {
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={onCancel}
             className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-ink-soft shadow-sm transition hover:border-neutral-400 hover:text-ink"
           >
             {t('queue.cancel')}
           </button>
           <button
             type="button"
-            onClick={() => {
-              onApply(seq);
-              onClose();
-            }}
+            onClick={() => onApply(seq)}
             className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
           >
             {t('queue.apply')}
           </button>
         </div>
-      </div>
-    </div>
+    </>
   );
 }
 

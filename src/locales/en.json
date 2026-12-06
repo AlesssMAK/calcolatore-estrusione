@@ -40,8 +40,7 @@
       "productName": "Calculation Name",
       "weekend": "Line Schedule",
       "noLimits": "No Time Limits",
-      "frozen": "Fixed Calculation",
-      "queue": "Queue Order"
+      "frozen": "Fixed Calculation"
     },
     "noLimits": {
       "active": "No time limits — continuous 24/7 calculation from now",
@@ -213,7 +212,6 @@
     "empty": "No other size to produce."
   },
   "queue": {
-    "title": "Production order",
     "hint": "Drag the sizes (⠿) or use ↑↓ to put them in the order they'll be produced. In the form and results they stay under their order.",
     "natural": "Form Order",
     "cancel": "Cancel",
@@ -224,6 +222,16 @@
     "active": "Custom order active",
     "next": "next size",
     "orderNo": "order #{{n}}"
+  },
+  "organize": {
+    "title": "Organize",
+    "tabs": {
+      "layout": "Layout",
+      "production": "Production"
+    },
+    "layoutHint": "Where the orders stand: in the form, in the results and so in production. Drag (⠿) or use ↑↓: a block moves whole, an order within its block; the pauses stay between the blocks. To take an order into another block, drag it in the form.",
+    "blockUp": "Move the block up",
+    "blockDown": "Move the block down"
   },
   "results": {
     "title": "Result",
@@ -279,7 +287,9 @@
     "pauseNow": "In Progress",
     "pauseUntil": "until {{d}}",
     "pausePassed": "date already passed",
-    "sizePause": "Stop"
+    "sizePause": "Stop",
+    "productionRank": "No. {{n}} in production",
+    "rankShort": "#{{n}}"
   },
   "units": {
     "day": "d",
