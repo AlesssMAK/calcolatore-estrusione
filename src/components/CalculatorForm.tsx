@@ -147,11 +147,8 @@ interface Props {
   onRecompute?: (values: FormValues) => void;
   /** There's a result to look at → "Risultati" is active. */
   hasResult: boolean;
-  /** The results page is on screen, this form hidden behind it. */
-  resultsOpen: boolean;
+  /** Down to the results, under the form. */
   onOpenResults: () => void;
-  /** Back from the results page, when the form has something to show. */
-  onShowForm: () => void;
   /** "Calcola" saves to Salvati (default). False for a calc kept elsewhere —
    *  the live Produzione version — which is never stored on this device. */
   persist?: boolean;
@@ -159,8 +156,6 @@ interface Props {
   openResultFor?: (orderId: string) => (() => void) | undefined;
   /** Orders to open, coming from their result or brought back. */
   revealOrder?: { ids: string[]; n: number } | null;
-  /** The results page's "← Calcolo", pinned while its own is out of view. */
-  resultsBack?: { visible: boolean; onClick: () => void };
 }
 
 function CalculatorForm({
@@ -183,7 +178,6 @@ function CalculatorForm({
   activeLoc,
   openResultFor,
   revealOrder,
-  resultsBack,
   onPublish,
   onOpenCompany,
   onDeleteCompany,
@@ -196,9 +190,7 @@ function CalculatorForm({
   onRecompute,
   persist = true,
   hasResult,
-  resultsOpen,
   onOpenResults,
-  onShowForm,
 }: Props) {
   'use no memo';
   const { t } = useTranslation();
@@ -419,8 +411,6 @@ function CalculatorForm({
       onSettingsErrors();
     }
     showError(t('validation.fillRequired'));
-    // (from the results page the form first has to come back: a frame later)
-    onShowForm();
     const scrollToError = () => {
       const firstError = document.querySelector(
         '[aria-invalid="true"], [data-form-error]',
@@ -843,7 +833,7 @@ function CalculatorForm({
       )}
 
       <FloatingActions
-        visible={showFloating && !resultsOpen}
+        visible={showFloating}
         formId={FORM_ID}
         onCalculate={armCalculate}
         calcDisabled={noOrders}
@@ -860,7 +850,6 @@ function CalculatorForm({
         onDeleteCompany={onDeleteCompany}
         onOpenReport={onOpenReport}
         onToggleCompanyRunning={onToggleCompanyRunning}
-        resultsBack={resultsBack}
       />
       {/* Room under the page so the pinned phone bar never covers the end. */}
       {showFloating && <div aria-hidden className="h-16 sm:hidden" />}
