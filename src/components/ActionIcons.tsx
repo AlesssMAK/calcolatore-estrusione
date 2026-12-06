@@ -176,6 +176,16 @@ export function CopyIcon({ className = 'h-5 w-5' }: IconProps) {
   );
 }
 
+/** Magnifying glass — search. */
+export function SearchIcon({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  );
+}
+
 /** Three corner squares — a QR code (the marker's marking). */
 export function QrIcon({ className = 'h-5 w-5' }: IconProps) {
   return (

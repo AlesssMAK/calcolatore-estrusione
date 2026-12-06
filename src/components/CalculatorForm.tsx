@@ -113,6 +113,9 @@ interface Props {
   registerSetProduced?: (
     fn: ((orderIdx: number, sizeIdx: number, produced: number) => void) | null,
   ) => void;
+  /** Register a read of the form's values as they are (the search, a sibling
+   *  of the form, looks through its orders). Null on unmount. */
+  registerGetValues?: (fn: (() => FormValues) | null) => void;
   /** The order+size in production while viewing a saved calc — collapses the
    *  other orders/sizes in the form. Null → no collapse. */
   activeLoc?: { orderIdx: number; sizeIdx: number } | null;
@@ -175,6 +178,7 @@ function CalculatorForm({
   canComplete,
   registerComplete,
   registerSetProduced,
+  registerGetValues,
   activeLoc,
   openResultFor,
   revealOrder,
@@ -676,6 +680,11 @@ function CalculatorForm({
     registerSetProduced((o, s, n) => setProducedRef.current(o, s, n));
     return () => registerSetProduced(null);
   }, [registerSetProduced]);
+  useEffect(() => {
+    if (!registerGetValues) return;
+    registerGetValues(() => methods.getValues());
+    return () => registerGetValues(null);
+  }, [registerGetValues, methods]);
 
   return (
     <FormProvider {...methods}>

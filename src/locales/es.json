@@ -14,6 +14,17 @@
     "sheets": "Láminas",
     "profiles": "Perfiles"
   },
+  "search": {
+    "open": "Buscar",
+    "placeholder": "Número de pedido, producto, medida…",
+    "current": "En este cálculo",
+    "production": "Producción",
+    "hint": "Escribe un número de pedido, un producto o una medida (p. ej. 2500 o 200x2500).",
+    "none": "Sin resultados.",
+    "done": "Completado",
+    "loading": "Cargando…",
+    "close": "Cerrar"
+  },
   "settings": {
     "title": "Ajustes Globales",
     "startMode": {

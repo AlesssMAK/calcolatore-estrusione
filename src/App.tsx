@@ -17,6 +17,7 @@ import {
 import Header from './components/Header';
 import { ProductionIcon } from './components/ActionIcons';
 import Tabs from './components/Tabs';
+import SearchDialog from './components/SearchDialog';
 import CalculatorForm from './components/CalculatorForm';
 import ResultsPanel from './components/ResultsPanel';
 import AdvanceBanner from './components/AdvanceBanner';
@@ -344,6 +345,27 @@ function CalculatorApp() {
     jumpToFormRef.current = ids;
   };
   const openOrderInForm = (orderId: string) => openOrdersInForm([orderId]);
+
+  // «Cerca» (the row of Lastre / Profili): this calc's orders as the form has
+  // them now, and the company's Produzione.
+  const getFormValuesRef = useRef<(() => FormValues) | null>(null);
+  const [search, setSearch] = useState<{
+    orders: FormValues['orders'];
+    completed: ScheduledOrder['order'][];
+  } | null>(null);
+  const openSearch = () =>
+    setSearch({
+      orders: getFormValuesRef.current?.().orders ?? [],
+      completed: completedRows.map((r) => r.order),
+    });
+  // A calc found in Produzione opens at the top; then its orders that matched
+  // open in the form (two frames: after its own scroll to the top).
+  const revealAfterOpen = (ids: string[]) => {
+    if (ids.length === 0) return;
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => openOrdersInForm(ids)),
+    );
+  };
   useLayoutEffect(() => {
     const ids = jumpToFormRef.current;
     jumpToFormRef.current = null;
@@ -1393,6 +1415,7 @@ function CalculatorApp() {
           marcaturaHref={marcaturaHref}
           settingsOpen={settingsOpen}
           onToggleSettings={() => setSettingsOpen((v) => !v)}
+          onSearch={openSearch}
         />
 
         {/* A tracked calc (Salvati / Produzione): the form shows when each
@@ -1449,6 +1472,9 @@ function CalculatorApp() {
             }}
             registerSetProduced={(fn) => {
               setProducedRef.current = fn;
+            }}
+            registerGetValues={(fn) => {
+              getFormValuesRef.current = fn;
             }}
             openResultFor={openResultFor}
             revealOrder={revealOrder}
@@ -1594,6 +1620,29 @@ function CalculatorApp() {
           </div>
         )}
       </main>
+
+      {search && (
+        <SearchDialog
+          onClose={() => setSearch(null)}
+          current={search}
+          companyCode={isSupabaseConfigured && company ? company.code : null}
+          onOpenOrder={(id, completed) => {
+            setSearch(null);
+            if (!completed) {
+              openOrderInForm(id);
+              return;
+            }
+            window.requestAnimationFrame(() =>
+              revealJump(`[data-result-order="${CSS.escape(id)}"]`),
+            );
+          }}
+          onOpenCompany={(calc, ids) => {
+            setSearch(null);
+            openCompanyCalc(calc);
+            revealAfterOpen(ids);
+          }}
+        />
+      )}
 
       {activeModal && (
         <ActiveOrderModal
