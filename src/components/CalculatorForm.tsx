@@ -704,7 +704,7 @@ function CalculatorForm({
           onResume={canHalt ? resumeNow : undefined}
         />
         {settingsOpen && !readOnly && (
-          <GlobalSettingsPanel mode={mode} onApplyQueue={applyQueue} />
+          <GlobalSettingsPanel />
         )}
         {/* Read-only (view-only company calc): modification controls hidden
             via .calc-readonly (index.css); typing / pasting / dropping into
@@ -755,6 +755,7 @@ function CalculatorForm({
             }
             openResultFor={openResultFor}
             revealOrder={revealOrder}
+            onApplyQueue={readOnly ? undefined : applyQueue}
           />
           </HaltContext.Provider>
           </TextModeContext.Provider>

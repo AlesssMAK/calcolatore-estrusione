@@ -66,6 +66,12 @@ import {
   type Rearrangement,
 } from '../utils/blocks';
 import MoveToBlockModal, { type BlockParams } from './MoveToBlockModal';
+import QueueEditor from './QueueEditor';
+import {
+  differsFromNatural,
+  resolveSequence,
+  type SeqStep,
+} from '../utils/queue';
 import BlockProductModal from './BlockProductModal';
 import type { CatalogProduct } from '../lib/catalog';
 import { placeMenu } from '../hooks/useMenuPlacement';
@@ -253,6 +259,9 @@ interface Props {
   /** Orders to open, coming from their result or brought back (`n`: each
    *  time anew). */
   revealOrder?: { ids: string[]; n: number } | null;
+  /** 🔀 «Ordine Coda» in the header: save a custom production order of the
+   *  sizes (and recompute). None: no button (a read-only calc). */
+  onApplyQueue?: (seq: SeqStep[]) => void;
 }
 
 /** A product picked / typed for an order: a catalog one carries its parameters. */
@@ -273,6 +282,7 @@ function OrdersList({
   onRevertPiramide,
   openResultFor,
   revealOrder,
+  onApplyQueue,
 }: Props) {
   'use no memo';
   // Orders the user manually expanded from their collapsed summary.
@@ -325,6 +335,14 @@ function OrdersList({
 
   const gapMode = useWatch({ control, name: 'settings.gapMode' });
   const watchedOrders = useWatch({ control, name: 'orders' });
+  // 🔀 «Ordine Coda», next to ✏ in the header (moved here from the settings
+  // panel): lit while the sizes run in a custom order.
+  const queue = useWatch({ control, name: 'settings.queue' });
+  const queueSet =
+    !!queue?.length &&
+    !!watchedOrders?.length &&
+    differsFromNatural(resolveSequence(queue, watchedOrders), watchedOrders);
+  const [queueOpen, setQueueOpen] = useState(false);
   // A tracked calc: each block's end and what's left of it (at its end).
   const tracked = useTrackedResult();
 
@@ -1148,6 +1166,26 @@ function OrdersList({
           {t('orders.title')}
         </h2>
         <div className="flex items-center gap-2">
+          {onApplyQueue && (
+            <button
+              type="button"
+              onClick={() => setQueueOpen(true)}
+              disabled={!watchedOrders?.length}
+              aria-pressed={queueSet}
+              title={t('settings.toggle.queue')}
+              // As ✏ next to it.
+              className={`flex h-8 min-w-8 items-center justify-center rounded-md border text-xs font-medium shadow-sm transition disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:px-2.5 sm:text-sm ${
+                queueSet
+                  ? 'border-brand-600 bg-brand-600 text-white'
+                  : 'border-neutral-300 bg-white text-ink-soft hover:border-brand-400 hover:text-ink'
+              }`}
+            >
+              <span aria-hidden>🔀</span>
+              <span className="hidden sm:ml-1 sm:inline">
+                {t('settings.toggle.queue')}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={toggleProductName}
@@ -1178,6 +1216,14 @@ function OrdersList({
           </button>
         </div>
       </div>
+
+      {queueOpen && onApplyQueue && (
+        <QueueEditor
+          mode={mode}
+          onClose={() => setQueueOpen(false)}
+          onApply={onApplyQueue}
+        />
+      )}
 
       {productNameOpen && (
         <div className="mb-3 sm:mb-4">
