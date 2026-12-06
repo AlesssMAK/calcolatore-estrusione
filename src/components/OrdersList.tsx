@@ -62,11 +62,12 @@ import {
   moveToBlock,
   NO_PAUSE,
   placedCount,
+  rearrangeBlocks,
   samePause,
   type Rearrangement,
 } from '../utils/blocks';
 import MoveToBlockModal, { type BlockParams } from './MoveToBlockModal';
-import QueueEditor from './QueueEditor';
+import OrganizeDialog from './OrganizeDialog';
 import {
   differsFromNatural,
   resolveSequence,
@@ -77,6 +78,7 @@ import type { CatalogProduct } from '../lib/catalog';
 import { placeMenu } from '../hooks/useMenuPlacement';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
+  ArrangeIcon,
   CheckIcon,
   CloseIcon,
   HaltIcon,
@@ -335,14 +337,14 @@ function OrdersList({
 
   const gapMode = useWatch({ control, name: 'settings.gapMode' });
   const watchedOrders = useWatch({ control, name: 'orders' });
-  // 🔀 «Ordine Coda», next to ✏ in the header (moved here from the settings
-  // panel): lit while the sizes run in a custom order.
+  // «Organizza», next to ✏ in the header: where the orders stand, and the
+  // order the sizes are made in — lit while that one is custom.
   const queue = useWatch({ control, name: 'settings.queue' });
   const queueSet =
     !!queue?.length &&
     !!watchedOrders?.length &&
     differsFromNatural(resolveSequence(queue, watchedOrders), watchedOrders);
-  const [queueOpen, setQueueOpen] = useState(false);
+  const [organizeOpen, setOrganizeOpen] = useState(false);
   // A tracked calc: each block's end and what's left of it (at its end).
   const tracked = useTrackedResult();
 
@@ -507,6 +509,21 @@ function OrdersList({
       cavity: effectiveValue(before, nb, 'cavity'),
     };
     return { r, before, params };
+  };
+  // «Organizza › Disposizione»: the blocks laid out anew (orders within their
+  // own block; the pauses stay on the boundaries), the new orders among
+  // themselves under them.
+  const applyLayout = (layout: number[][], freeOrder: number[]) => {
+    const before = getValues('orders');
+    const r = rearrangeBlocks(before.slice(0, placedN), layout, gapMode);
+    if (r) applyArrangement(r, before);
+    const cur = freeIdx.slice();
+    freeOrder.forEach((old, i) => {
+      const pos = cur.indexOf(old);
+      if (pos === -1 || pos === i) return;
+      move(placedN + pos, placedN + i);
+      cur.splice(i, 0, ...cur.splice(pos, 1));
+    });
   };
   const placeInBlock = (from: number, to: number, after: boolean) => {
     const plan = planMove(from, to, after);
@@ -1169,10 +1186,10 @@ function OrdersList({
           {onApplyQueue && (
             <button
               type="button"
-              onClick={() => setQueueOpen(true)}
+              onClick={() => setOrganizeOpen(true)}
               disabled={!watchedOrders?.length}
               aria-pressed={queueSet}
-              title={t('settings.toggle.queue')}
+              title={t('organize.title')}
               // As ✏ next to it.
               className={`flex h-8 min-w-8 items-center justify-center rounded-md border text-xs font-medium shadow-sm transition disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:px-2.5 sm:text-sm ${
                 queueSet
@@ -1180,9 +1197,9 @@ function OrdersList({
                   : 'border-neutral-300 bg-white text-ink-soft hover:border-brand-400 hover:text-ink'
               }`}
             >
-              <span aria-hidden>🔀</span>
+              <ArrangeIcon className="h-4 w-4" />
               <span className="hidden sm:ml-1 sm:inline">
-                {t('settings.toggle.queue')}
+                {t('organize.title')}
               </span>
             </button>
           )}
@@ -1217,11 +1234,13 @@ function OrdersList({
         </div>
       </div>
 
-      {queueOpen && onApplyQueue && (
-        <QueueEditor
+      {organizeOpen && onApplyQueue && (
+        <OrganizeDialog
           mode={mode}
-          onClose={() => setQueueOpen(false)}
-          onApply={onApplyQueue}
+          queueSet={queueSet}
+          onClose={() => setOrganizeOpen(false)}
+          onApplyLayout={applyLayout}
+          onApplyQueue={onApplyQueue}
         />
       )}
 

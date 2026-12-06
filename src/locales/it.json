@@ -40,8 +40,7 @@
       "productName": "Nome Calcolo",
       "weekend": "Orario Linea",
       "noLimits": "Senza Limiti Orari",
-      "frozen": "Calcolo Fisso",
-      "queue": "Ordine Coda"
+      "frozen": "Calcolo Fisso"
     },
     "noLimits": {
       "active": "Senza limiti orari — calcolo continuo 24/7 da adesso",
@@ -213,7 +212,6 @@
     "empty": "Nessun'altra misura da produrre."
   },
   "queue": {
-    "title": "Ordine di produzione",
     "hint": "Trascina le misure (⠿) o usa ↑↓ per metterle nell'ordine in cui vanno prodotte. Nel modulo e nei risultati restano nel loro ordine.",
     "natural": "Ordine del Modulo",
     "cancel": "Annulla",
@@ -224,6 +222,16 @@
     "active": "Ordine personalizzato attivo",
     "next": "prossima misura",
     "orderNo": "ordine #{{n}}"
+  },
+  "organize": {
+    "title": "Organizza",
+    "tabs": {
+      "layout": "Disposizione",
+      "production": "Produzione"
+    },
+    "layoutHint": "Dove stanno gli ordini: nel modulo, nei risultati e quindi in produzione. Trascina (⠿) o usa ↑↓: un blocco si sposta intero, un ordine nel suo blocco; le pause restano tra i blocchi. In un altro blocco un ordine si porta trascinandolo nel modulo.",
+    "blockUp": "Sposta il blocco su",
+    "blockDown": "Sposta il blocco giù"
   },
   "results": {
     "title": "Risultato",
@@ -279,7 +287,9 @@
     "pauseNow": "In Corso",
     "pauseUntil": "fino a {{d}}",
     "pausePassed": "data già superata",
-    "sizePause": "Fermo"
+    "sizePause": "Fermo",
+    "productionRank": "{{n}}° in produzione",
+    "rankShort": "{{n}}°"
   },
   "units": {
     "day": "g",

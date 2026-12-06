@@ -40,8 +40,7 @@
       "productName": "Nombre del Cálculo",
       "weekend": "Horario Línea",
       "noLimits": "Sin Límites Horarios",
-      "frozen": "Cálculo Fijo",
-      "queue": "Orden de Cola"
+      "frozen": "Cálculo Fijo"
     },
     "noLimits": {
       "active": "Sin límites horarios — cálculo continuo 24/7 desde ahora",
@@ -213,7 +212,6 @@
     "empty": "Ninguna otra medida por producir."
   },
   "queue": {
-    "title": "Orden de producción",
     "hint": "Arrastra las medidas (⠿) o usa ↑↓ para ponerlas en el orden en que se producirán. En el formulario y los resultados siguen en su pedido.",
     "natural": "Orden del Formulario",
     "cancel": "Cancelar",
@@ -224,6 +222,16 @@
     "active": "Orden personalizado activo",
     "next": "próxima medida",
     "orderNo": "pedido #{{n}}"
+  },
+  "organize": {
+    "title": "Organizar",
+    "tabs": {
+      "layout": "Disposición",
+      "production": "Producción"
+    },
+    "layoutHint": "Dónde están los pedidos: en el formulario, en los resultados y por tanto en producción. Arrastra (⠿) o usa ↑↓: un bloque se mueve entero, un pedido dentro de su bloque; las pausas se quedan entre los bloques. Para llevar un pedido a otro bloque, arrástralo en el formulario.",
+    "blockUp": "Subir el bloque",
+    "blockDown": "Bajar el bloque"
   },
   "results": {
     "title": "Resultado",
@@ -279,7 +287,9 @@
     "pauseNow": "En Curso",
     "pauseUntil": "hasta {{d}}",
     "pausePassed": "fecha ya superada",
-    "sizePause": "Parada"
+    "sizePause": "Parada",
+    "productionRank": "{{n}}.º en producción",
+    "rankShort": "{{n}}.º"
   },
   "units": {
     "day": "d",

@@ -22,6 +22,7 @@ import MarqueeText from './MarqueeText';
 import { isJumpTap, notePress } from '../utils/tapToJump';
 import { blockSpans, sizeGroupEnds, type SpanTotal } from '../utils/spanTotals';
 import PauseStrip from './PauseStrip';
+import { productionRanks, rankKey } from '../utils/productionRank';
 import PauseNowNote from './PauseNowNote';
 import UnitsTimeline from './UnitsTimeline';
 import { CollapsibleSchema } from './piramide/PiramideSchemaView';
@@ -234,6 +235,20 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
     hour: t('units.hour'),
     minute: t('units.minute'),
   };
+  // A custom production order («Organizza › Produzione»): each step's place
+  // in production, by the step — the list keeps the form's order.
+  const ranks = productionRanks(result.rows);
+  const rankBadge = (orderId: string | undefined, sizeIdx: number) => {
+    const n = orderId ? ranks?.get(rankKey(orderId, sizeIdx)) : undefined;
+    return n ? (
+      <span
+        title={t('results.productionRank', { n })}
+        className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800"
+      >
+        🔀 {t('results.rankShort', { n })}
+      </span>
+    ) : null;
+  };
 
   const formatLength = (m: number) =>
     m >= 100 ? m.toFixed(0) : m.toFixed(2).replace(/\.?0+$/, '');
@@ -335,6 +350,8 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
               #{idx + 1}
             </span>
             <OrderNumberTag value={row.order.orderNumber} />
+            {!(row.sizeDetails && row.sizeDetails.length > 1) &&
+              rankBadge(row.order?.id, 0)}
             {done && (
               <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-semibold text-success">
                 ✓ {t('results.completed')}
@@ -477,8 +494,11 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
                 <Fragment key={sIdx}>
                 <li className="rounded-md border border-neutral-200 bg-white p-2 text-xs">
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="font-semibold text-brand-700">
-                      ↳ #{idx + 1}.{sIdx + 1}
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-semibold text-brand-700">
+                        ↳ #{idx + 1}.{sIdx + 1}
+                      </span>
+                      {rankBadge(row.order?.id, sIdx)}
                     </span>
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-ink">

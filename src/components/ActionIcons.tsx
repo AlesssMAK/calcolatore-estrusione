@@ -176,6 +176,16 @@ export function CopyIcon({ className = 'h-5 w-5' }: IconProps) {
   );
 }
 
+/** Lines with an up / down arrow — arrange the orders («Organizza»). */
+export function ArrangeIcon({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M3 6h10M3 12h10M3 18h7" />
+      <path d="M18 4v16M15 7l3-3 3 3M15 17l3 3 3-3" />
+    </svg>
+  );
+}
+
 /** Magnifying glass — search. */
 export function SearchIcon({ className = 'h-5 w-5' }: IconProps) {
   return (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blockIndexes,
+  blockLists,
   blockMateIds,
   blockRanges,
   moveBlock,
@@ -9,6 +10,7 @@ import {
   leaveBlock,
   pausesAfterRemoval,
   placedCount,
+  rearrangeBlocks,
   type PauseFields,
 } from './blocks';
 import type { Order } from '../types';
@@ -169,5 +171,28 @@ describe('leaveBlock', () => {
     const o: Order[] = [...list(), { id: 'N1', unplaced: true }];
     expect(leaveBlock(o, 2)).toBeNull();
     expect(leaveBlock(o, 5)).toBeNull();
+  });
+});
+
+describe('rearrangeBlocks («Organizza › Disposizione»)', () => {
+  it('starts from the blocks as they are', () => {
+    expect(blockLists(list())).toEqual([[0, 1], [2], [3, 4]]);
+  });
+
+  it('blocks and the orders in them, in one go; the pauses stay on the boundaries', () => {
+    const o = list();
+    const r = rearrangeBlocks(o, [[4, 3], [1, 0], [2]])!;
+    expect(ids(o, r.order)).toEqual(['C2', 'C1', 'A2', 'A1', 'B1']);
+    // [C2 C1] ⏸cambio [A2 A1] ⏸pulizia [B1]
+    expect(r.pauses).toEqual([null, cambio, null, pulizia, null]);
+  });
+
+  it('nothing moved: null', () => {
+    expect(rearrangeBlocks(list(), [[0, 1], [2], [3, 4]])).toBeNull();
+  });
+
+  it('an order into another block is not this (it asks first, in the form)', () => {
+    expect(rearrangeBlocks(list(), [[0], [1, 2], [3, 4]])).toBeNull();
+    expect(rearrangeBlocks(list(), [[0, 1], [2, 3, 4]])).toBeNull();
   });
 });

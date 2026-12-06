@@ -207,6 +207,35 @@ export function moveBlock(
   return arrange(arrayMove(blocks, fromBlock, toBlock), boundary);
 }
 
+/** The blocks as lists of their orders' indexes, in order (what «Organizza ›
+ *  Disposizione» starts from). */
+export function blockLists(orders: BlockOrder[], gapMode?: GapMode): number[][] {
+  return split(orders, gapMode).blocks;
+}
+
+/**
+ * Lay the blocks out anew (each a list of the old indexes of its orders, in
+ * their new order — «Organizza › Disposizione»): blocks in any order, orders
+ * anywhere in their own block; the boundary pauses stay where they are. Null
+ * when nothing moved, or when it isn't the same blocks re-arranged.
+ */
+export function rearrangeBlocks(
+  orders: BlockOrder[],
+  blocks: number[][],
+  gapMode?: GapMode,
+): Rearrangement | null {
+  const { blocks: was, boundary } = split(orders, gapMode);
+  const sameSets =
+    blocks.length === was.length &&
+    blocks.every((list) => {
+      const w = was.find((b) => b.includes(list[0]));
+      return !!w && w.length === list.length && list.every((i) => w.includes(i));
+    });
+  if (!sameSets) return null;
+  const r = arrange(blocks, boundary);
+  return r.order.every((old, i) => old === i) ? null : r;
+}
+
 /**
  * Some orders leave the list (completed ones, after an advance): the pause
  * closing a block stays with the block's last remaining order, so a block that
