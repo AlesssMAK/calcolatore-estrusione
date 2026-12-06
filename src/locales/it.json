@@ -14,6 +14,17 @@
     "sheets": "Lastre",
     "profiles": "Profili"
   },
+  "search": {
+    "open": "Cerca",
+    "placeholder": "Numero ordine, prodotto, misura…",
+    "current": "In questo calcolo",
+    "production": "Produzione",
+    "hint": "Scrivi un numero ordine, un prodotto o una misura (es. 2500 o 200x2500).",
+    "none": "Nessun risultato.",
+    "done": "Completato",
+    "loading": "Caricamento…",
+    "close": "Chiudi"
+  },
   "settings": {
     "title": "Impostazioni Globali",
     "startMode": {
