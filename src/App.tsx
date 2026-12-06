@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -14,7 +13,6 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate,
 } from 'react-router-dom';
 import Header from './components/Header';
 import { ProductionIcon } from './components/ActionIcons';
@@ -197,14 +195,8 @@ function computeActive(
   return null;
 }
 
-// The results have a page of their own, served by this same mounted calculator:
-// the form stays alive (hidden) behind it, as "✓ Completa" there goes through it.
-const RESULTS_PATH = '/risultati';
-
 function CalculatorApp() {
   const { t, i18n } = useTranslation();
-  const { pathname, search } = useLocation();
-  const navigate = useNavigate();
   const { settings, company } = useCatalog();
   // ▶ on a paused calc while the line is off / warming up: now or next shift?
   const { ask: askStart, modal: startChoiceModal } = useStartChoice();
@@ -319,37 +311,18 @@ function CalculatorApp() {
     });
   };
 
-  const onResultsPage = pathname === RESULTS_PATH && !!result;
-  // Where the form was left, to come back to it.
-  const formScrollRef = useRef<number | null>(null);
+  // The results sit under the form: "Calcola" and "Risultati" (the form's and
+  // the pinned one) scroll down to them.
   const openResults = () => {
-    if (pathname === RESULTS_PATH) return;
-    formScrollRef.current = window.scrollY;
-    // Coming back, the form's place is set here (formScrollRef, or the order
-    // tapped in the results) — not by the browser, whose restoring comes
-    // after it and would undo it. (Set on this entry: the results' inherits.)
-    window.history.scrollRestoration = 'manual';
-    navigate({ pathname: RESULTS_PATH, search });
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('results')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
-  const showForm = () => {
-    if (pathname === RESULTS_PATH) navigate(-1);
-  };
-  // The results page's own "← Calcolo" off screen → a pinned one shows.
-  const [backInView, setBackInView] = useState(true);
-  const backObsRef = useRef<IntersectionObserver | null>(null);
-  const backRef = useCallback((node: HTMLButtonElement | null) => {
-    backObsRef.current?.disconnect();
-    backObsRef.current = null;
-    if (!node) return;
-    const obs = new IntersectionObserver(([e]) => setBackInView(e.isIntersecting));
-    obs.observe(node);
-    backObsRef.current = obs;
-  }, []);
-  // An order's card in the form and its result jump to each other (a tap):
-  // where to land once the page has switched.
-  const jumpRef = useRef<{ to: 'form' | 'results'; ids: string[] } | null>(
-    null,
-  );
+  // An order's card in the form and its result jump to each other (a tap).
+  // To the form: once its cards are open (a tracked calc collapses them).
+  const jumpToFormRef = useRef<string[] | null>(null);
   // The orders to open in the form (collapsed in a tracked calc).
   const [revealOrder, setRevealOrder] = useState<{
     ids: string[];
@@ -359,43 +332,25 @@ function CalculatorApp() {
     ? (orderId: string) =>
         result.rows.some((r) => r.order.id === orderId)
           ? () => {
-              jumpRef.current = { to: 'results', ids: [orderId] };
-              openResults();
+              // (a frame later: a window over the page closes first)
+              window.requestAnimationFrame(() =>
+                revealJump(`[data-result-order="${CSS.escape(orderId)}"]`),
+              );
             }
           : undefined
     : undefined;
   const openOrdersInForm = (ids: string[]) => {
     setRevealOrder((r) => ({ ids, n: (r?.n ?? 0) + 1 }));
-    jumpRef.current = { to: 'form', ids };
-    showForm();
+    jumpToFormRef.current = ids;
   };
   const openOrderInForm = (orderId: string) => openOrdersInForm([orderId]);
   useLayoutEffect(() => {
-    const jump = jumpRef.current;
-    jumpRef.current = null;
-    const at = (attr: string) =>
-      (jump?.ids ?? []).map((id) => `[${attr}="${CSS.escape(id)}"]`).join(', ');
-    if (onResultsPage) {
-      window.scrollTo(0, 0);
-      if (jump?.to === 'results') revealJump(at('data-result-order'));
-    } else if (
-      jump?.to === 'form' &&
-      revealJump(at('data-order-card'))
-    ) {
-      formScrollRef.current = null;
-    } else if (formScrollRef.current !== null) {
-      window.scrollTo(0, formScrollRef.current);
-      formScrollRef.current = null;
+    const ids = jumpToFormRef.current;
+    jumpToFormRef.current = null;
+    if (ids?.length) {
+      revealJump(ids.map((id) => `[data-order-card="${CSS.escape(id)}"]`).join(', '));
     }
-    // Back on the form: the browser restores scroll again (other pages).
-    if (!onResultsPage) window.history.scrollRestoration = 'auto';
-  }, [onResultsPage]);
-  // Nothing to show there (a reload: the result lives in memory) → the form.
-  useEffect(() => {
-    if (pathname === RESULTS_PATH && !result) {
-      navigate({ pathname: '/', search }, { replace: true });
-    }
-  }, [pathname, search, result, navigate]);
+  }, [revealOrder]);
 
   const clearRestored = () => {
     setRestoredEntry(null);
@@ -891,7 +846,7 @@ function CalculatorApp() {
     setMountState('unsaved'); // not saved until the next "Calcola"
     setFormKey((k) => k + 1);
     // From the results: to the form, on the order(s) brought back.
-    if (onResultsPage) openOrdersInForm([...restoredIds]);
+    openOrdersInForm([...restoredIds]);
   };
 
   const restoreOneCompleted = () => {
@@ -1428,97 +1383,80 @@ function CalculatorApp() {
           viewFrozen ? 'calc-frozen' : ''
         }`}
       >
-        <div hidden={onResultsPage}>
-          <Tabs
-            value={mode}
-            onChange={onModeChange}
-            modes={settings.modes}
-            showPiramide={settings.showPiramide}
-            piramideHref={piramideHref}
-            showMarcatura={settings.showMarcatura}
-            marcaturaHref={marcaturaHref}
+        <Tabs
+          value={mode}
+          onChange={onModeChange}
+          modes={settings.modes}
+          showPiramide={settings.showPiramide}
+          piramideHref={piramideHref}
+          showMarcatura={settings.showMarcatura}
+          marcaturaHref={marcaturaHref}
+          settingsOpen={settingsOpen}
+          onToggleSettings={() => setSettingsOpen((v) => !v)}
+        />
+
+        {/* A tracked calc (Salvati / Produzione): the form shows when each
+            size and order ends, from the result on screen. */}
+        <TrackedResultContext.Provider value={fromSaved ? result : null}>
+          <CalculatorForm
+            key={`${formKey}:${mode}`}
+            mode={mode}
             settingsOpen={settingsOpen}
-            onToggleSettings={() => setSettingsOpen((v) => !v)}
+            onSettingsErrors={() => setSettingsOpen(true)}
+            onResult={onFormResult}
+            onRequestReset={onReset}
+            hasResult={!!result}
+            onOpenResults={openResults}
+            onSaved={(id) => {
+              setEditingId(id);
+              setSavedRefreshKey((k) => k + 1);
+            }}
+            onRestore={onRestore}
+            onToggleTracking={onToggleTracking}
+            savedRefreshKey={savedRefreshKey}
+            initialValues={restoredValues}
+            // The live Produzione version isn't a saved entry of this device.
+            editingId={syncMeta?.live ? undefined : editingId}
+            completedRows={completedRows}
+            hasCompleted={completedRows.length > 0}
+            canComplete={fromSaved}
+            activeLoc={activeLoc}
+            onPublish={
+              isSupabaseConfigured && company ? publishToCompany : undefined
+            }
+            onOpenCompany={
+              isSupabaseConfigured && company ? openCompanyCalc : undefined
+            }
+            onDeleteCompany={
+              isSupabaseConfigured && company ? deleteCompanyCalc : undefined
+            }
+            onOpenReport={
+              isSupabaseConfigured && company ? () => setReportOpen(true) : undefined
+            }
+            onToggleCompanyRunning={
+              isSupabaseConfigured && company ? toggleCompanyRunning : undefined
+            }
+            onProductionChecked={() => setProductionRev((r) => r + 1)}
+            readOnly={readOnly}
+            onAddToSaved={addToSaved}
+            // The live Produzione version (opened from the list) isn't kept in
+            // Salvati — its "Calcola" only goes to the shared document.
+            persist={!syncMeta?.live}
+            mountState={mountState}
+            onRecompute={remountAndRecompute}
+            registerComplete={(fn) => {
+              completeRef.current = fn;
+            }}
+            registerSetProduced={(fn) => {
+              setProducedRef.current = fn;
+            }}
+            openResultFor={openResultFor}
+            revealOrder={revealOrder}
           />
+        </TrackedResultContext.Provider>
 
-          {/* A tracked calc (Salvati / Produzione): the form shows when each
-              size and order ends, from the result on screen. */}
-          <TrackedResultContext.Provider value={fromSaved ? result : null}>
-            <CalculatorForm
-              key={`${formKey}:${mode}`}
-              mode={mode}
-              settingsOpen={settingsOpen}
-              onSettingsErrors={() => setSettingsOpen(true)}
-              onResult={onFormResult}
-              onRequestReset={onReset}
-              hasResult={!!result}
-              resultsOpen={onResultsPage}
-              onOpenResults={openResults}
-              onShowForm={showForm}
-              onSaved={(id) => {
-                setEditingId(id);
-                setSavedRefreshKey((k) => k + 1);
-              }}
-              onRestore={onRestore}
-              onToggleTracking={onToggleTracking}
-              savedRefreshKey={savedRefreshKey}
-              initialValues={restoredValues}
-              // The live Produzione version isn't a saved entry of this device.
-              editingId={syncMeta?.live ? undefined : editingId}
-              completedRows={completedRows}
-              hasCompleted={completedRows.length > 0}
-              canComplete={fromSaved}
-              activeLoc={activeLoc}
-              onPublish={
-                isSupabaseConfigured && company ? publishToCompany : undefined
-              }
-              onOpenCompany={
-                isSupabaseConfigured && company ? openCompanyCalc : undefined
-              }
-              onDeleteCompany={
-                isSupabaseConfigured && company ? deleteCompanyCalc : undefined
-              }
-              onOpenReport={
-                isSupabaseConfigured && company ? () => setReportOpen(true) : undefined
-              }
-              onToggleCompanyRunning={
-                isSupabaseConfigured && company ? toggleCompanyRunning : undefined
-              }
-              onProductionChecked={() => setProductionRev((r) => r + 1)}
-              readOnly={readOnly}
-              onAddToSaved={addToSaved}
-              // The live Produzione version (opened from the list) isn't kept in
-              // Salvati — its "Calcola" only goes to the shared document.
-              persist={!syncMeta?.live}
-              mountState={mountState}
-              onRecompute={remountAndRecompute}
-              registerComplete={(fn) => {
-                completeRef.current = fn;
-              }}
-              registerSetProduced={(fn) => {
-                setProducedRef.current = fn;
-              }}
-              openResultFor={openResultFor}
-              revealOrder={revealOrder}
-              resultsBack={
-                onResultsPage
-                  ? { visible: !backInView, onClick: showForm }
-                  : undefined
-              }
-            />
-          </TrackedResultContext.Provider>
-        </div>
-
-        {onResultsPage && result && (
-          <div id="results">
-            <button
-              ref={backRef}
-              type="button"
-              onClick={showForm}
-              className="no-print mb-4 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-ink-soft shadow-sm transition hover:border-brand-500 hover:text-brand-600"
-            >
-              ← {t('actions.backToCalc')}
-            </button>
+        {result && (
+          <div id="results" className="mt-5 sm:mt-6">
             {syncMeta?.published && (
               <div className="no-print mb-3 rounded-lg border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-brand-700">
                 {/* Phones: the text on its own, the buttons full width under it;
@@ -1776,8 +1714,11 @@ function MarcaturaRoute() {
 
 // The Produzione page as the start page (its switch on): the app launching on
 // the calculator's address shows the page first.
+// (The results had a page of their own, /risultati: an old address, a tab left
+// open there, lands on the calculator — the results are under its form now.)
 function CalculatorRoute() {
-  const { search } = useLocation();
+  const { pathname, search } = useLocation();
+  if (pathname === '/risultati') return <Navigate to={`/${search}`} replace />;
   if (launchOnProduction()) return <Navigate to={`/produzione${search}`} replace />;
   return <CalculatorApp />;
 }
