@@ -237,6 +237,22 @@ export function rearrangeBlocks(
 }
 
 /**
+ * A new order at the end of a block («+» under its last order): where it goes
+ * — right after the block's last order — and the block's closing pause, which
+ * moves onto it (the pause stays on the boundary, so the new order is still
+ * in the block). Null when there's no such block.
+ */
+export function blockEndInsert(
+  orders: BlockOrder[],
+  block: number,
+  gapMode?: GapMode,
+): { at: number; closer: number; pause: PauseFields | null } | null {
+  const range = blockRanges(orders, gapMode)[block];
+  if (!range) return null;
+  return { at: range.end + 1, closer: range.end, pause: pauseOf(orders[range.end], gapMode) };
+}
+
+/**
  * Some orders leave the list (completed ones, after an advance): the pause
  * closing a block stays with the block's last remaining order, so a block that
  * isn't finished keeps its pause. A block with nothing left drops its pause.

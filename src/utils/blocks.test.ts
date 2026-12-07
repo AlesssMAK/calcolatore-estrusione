@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blockEndInsert,
   blockIndexes,
   blockLists,
   blockMateIds,
@@ -194,5 +195,21 @@ describe('rearrangeBlocks («Organizza › Disposizione»)', () => {
   it('an order into another block is not this (it asks first, in the form)', () => {
     expect(rearrangeBlocks(list(), [[0], [1, 2], [3, 4]])).toBeNull();
     expect(rearrangeBlocks(list(), [[0, 1], [2, 3, 4]])).toBeNull();
+  });
+});
+
+describe('blockEndInsert («+» at the end of a block)', () => {
+  it('right after the last order of the block, which hands it the closing pause', () => {
+    expect(blockEndInsert(list(), 0)).toEqual({ at: 2, closer: 1, pause: cambio });
+    expect(blockEndInsert(list(), 1)).toEqual({ at: 3, closer: 2, pause: pulizia });
+  });
+
+  it('the last block, with no pause after it: at its end, nothing to move', () => {
+    expect(blockEndInsert(list(), 2)).toEqual({ at: 5, closer: 4, pause: null });
+  });
+
+  it('no such block: null', () => {
+    expect(blockEndInsert(list(), 3)).toBeNull();
+    expect(blockEndInsert([], 0)).toBeNull();
   });
 });

@@ -54,6 +54,7 @@ import {
   type SizeEntryField,
 } from '../utils/sizeEntries';
 import {
+  blockEndInsert,
   blockIndexes,
   isGapEnabled,
   leaveBlock,
@@ -345,6 +346,9 @@ function OrdersList({
     !!watchedOrders?.length &&
     differsFromNatural(resolveSequence(queue, watchedOrders), watchedOrders);
   const [organizeOpen, setOrganizeOpen] = useState(false);
+  // Only for a calc that's open (from Salvati / Produzione): a new one is put
+  // together in the order wanted. Kept while a custom order is set, to undo it.
+  const showOrganize = !!onApplyQueue && (textMode || queueSet);
   // A tracked calc: each block's end and what's left of it (at its end).
   const tracked = useTrackedResult();
 
@@ -803,6 +807,33 @@ function OrdersList({
     else insert(at, order, { shouldFocus: false });
   };
 
+  // «+» at the end of a block: a new order right after its last one, with
+  // its product; the block's closing pause moves onto it (still the boundary).
+  // Speed / cavity: inherited from the order above — the block's.
+  const addToBlock = (block: number) => {
+    const live = getValues('orders') ?? [];
+    const plan = blockEndInsert(live.slice(0, placedN), block, gapMode);
+    if (!plan) return;
+    const last = live[plan.closer];
+    pendingFocusIdx.current = plan.at;
+    setNumberFocusIdx(live.some((o) => o?.orderNumber?.trim()) ? plan.at : null);
+    insert(
+      plan.at,
+      {
+        ...makeEmptyOrder(mode, Boolean(last?.useTotalLength), last?.productName ?? ''),
+        ...(plan.pause ?? {}),
+      },
+      { shouldFocus: false },
+    );
+    if (plan.pause) {
+      const opts = { shouldDirty: true, shouldValidate: true };
+      setValue(`orders.${plan.closer}.gapEnabled`, NO_PAUSE.gapEnabled, opts);
+      setValue(`orders.${plan.closer}.gapAfterMin`, NO_PAUSE.gapAfterMin, opts);
+      setValue(`orders.${plan.closer}.gapUntil`, NO_PAUSE.gapUntil, opts);
+      setValue(`orders.${plan.closer}.gapReason`, NO_PAUSE.gapReason, opts);
+    }
+  };
+
   // Removing the last order placed in a block: the new ones simply become the
   // queue.
   const removeOrder = (idx: number) => {
@@ -1183,7 +1214,7 @@ function OrdersList({
           {t('orders.title')}
         </h2>
         <div className="flex items-center gap-2">
-          {onApplyQueue && (
+          {showOrganize && (
             <button
               type="button"
               onClick={() => setOrganizeOpen(true)}
@@ -1234,7 +1265,7 @@ function OrdersList({
         </div>
       </div>
 
-      {organizeOpen && onApplyQueue && (
+      {organizeOpen && showOrganize && onApplyQueue && (
         <OrganizeDialog
           mode={mode}
           queueSet={queueSet}
@@ -1335,6 +1366,17 @@ function OrdersList({
                             </span>
                           </div>
                           {inner}
+                          <button
+                            type="button"
+                            onClick={() => addToBlock(b)}
+                            title={t('orders.addToBlock', { n: b + 1 })}
+                            className="flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-dashed border-brand-300 text-xs font-semibold text-brand-700 transition hover:border-brand-600 hover:bg-brand-50 sm:h-9 sm:text-sm"
+                          >
+                            <span aria-hidden className="text-base leading-none">
+                              +
+                            </span>
+                            {t('orders.addToBlock', { n: b + 1 })}
+                          </button>
                           {(() => {
                             const rows = list.map((i) =>
                               rowForOrder(tracked, watchedOrders?.[i]?.id),

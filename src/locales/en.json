@@ -114,6 +114,7 @@
     "blockOrders_one": "{{count}} order",
     "blockOrders_other": "{{count}} orders",
     "moveBlock": "Drag to move the block",
+    "addToBlock": "Add to Block {{n}}",
     "freeZone": "New Orders",
     "freeZoneHint": "drag them into a block: they take its parameters. Here they stay at the end of the queue.",
     "moveTitle": "Move to Block {{n}}?",
