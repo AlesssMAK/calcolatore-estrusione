@@ -17,7 +17,6 @@ import {
   stopsBetweenSizes,
   type SplitPart,
 } from '../utils/splitParts';
-import { durationParts } from '../utils/durationParts';
 import { calculateTotalProfiles, orderSizeList } from '../utils/calculator';
 import { pauseColorHex } from './pauseReasons';
 
@@ -197,36 +196,34 @@ export async function buildResultPdfBlob(
   y += 3;
 
   // --- Summary tiles ------------------------------------------------------
-  const tiles: { label: string; value: string; accent?: boolean; note?: string }[] = [
+  const tiles: { label: string; value: string; accent?: boolean; note?: string[] }[] = [
     {
       label: t('results.totalProduction'),
       value: dur(result.totalProductionMinutes),
       accent: true,
     },
   ];
-  if (result.totalGapMinutes > 0) {
-    tiles.push({
-      label: t('results.totalGap'),
-      value: dur(result.totalGapMinutes),
-    });
+  // When the line stands still in it (the pauses are part of the work): the
+  // first few, then how many more.
+  const STOPS_SHOWN = 4;
+  const stopAt = (d: Date) => {
+    const p = formatDayParts(d, lang, true);
+    return `${p.day} ${p.date} ${p.time}`;
+  };
+  const stops = result.stops ?? [];
+  const stopLines = stops.slice(0, STOPS_SHOWN).map(
+    (st) =>
+      `${t('results.lineStops.stops')} ${stopAt(st.start)} – ${t('results.lineStops.resumes').toLowerCase()} ${stopAt(st.end)}`,
+  );
+  if (stops.length > STOPS_SHOWN) {
+    stopLines.push(
+      t('results.lineStops.more', { count: stops.length - STOPS_SHOWN }).replace(/^▸\s*/, ''),
+    );
   }
-  // What it's made of: production, pauses, the line stopped.
-  const parts = durationParts(result);
   tiles.push({
     label: t('results.totalDuration'),
     value: dur(result.totalDurationMinutes),
-    note: parts
-      ? (
-          [
-            ['production', parts.production],
-            ['pauses', parts.pauses],
-            ['stopped', parts.stopped],
-          ] as const
-        )
-          .filter(([, min]) => min > 0)
-          .map(([k, min]) => `${t(`results.durationParts.${k}`)} ${dur(min)}`)
-          .join(' · ')
-      : undefined,
+    note: stopLines.length > 0 ? stopLines : undefined,
   });
   tiles.push({
     label: t('results.endAt'),
@@ -243,8 +240,9 @@ export async function buildResultPdfBlob(
   const tileGap = 4;
   const tileW = (contentW - tileGap) / 2;
   for (let i = 0; i < tiles.length; i += 2) {
-    // A row with a note under a value is taller.
-    const tileH = tiles.slice(i, i + 2).some((x) => x.note) ? 19 : 15;
+    // A row with a note under a value is taller (a line each).
+    const noteLines = Math.max(0, ...tiles.slice(i, i + 2).map((x) => x.note?.length ?? 0));
+    const tileH = noteLines > 0 ? 15.5 + noteLines * 3.4 : 15;
     ensure(tileH + 2);
     for (let c = 0; c < 2 && i + c < tiles.length; c++) {
       const tile = tiles[i + c]!;
@@ -265,7 +263,9 @@ export async function buildResultPdfBlob(
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.5);
         setText(SOFT);
-        doc.text(fit(tile.note, tileW - 6), tx + 3, y + 16);
+        tile.note.forEach((line, k) => {
+          doc.text(fit(line, tileW - 6), tx + 3, y + 16 + k * 3.4);
+        });
       }
     }
     y += tileH + tileGap;

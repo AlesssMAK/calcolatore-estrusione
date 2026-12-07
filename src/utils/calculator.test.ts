@@ -1246,6 +1246,26 @@ describe('calculateSchedule — warm-up / shutdown buffers & splitting', () => {
     expect(r.rows[0]!.segments![1]!.start.getTime()).toBe(localDate(2026, 4, 11, 6).getTime());
   });
 
+  it('tells when the line stops and starts again (not the pauses)', () => {
+    const start = localDate(2026, 4, 8, 22); // Fri 22:00
+    const r = calculateSchedule(
+      settings(start, { shutdownMinutes: 60 }),
+      [{ ...order(400), gapEnabled: true, gapAfterMin: 15 }, { ...order(80), id: 'b' }],
+      { now: start },
+    );
+    // 400 min to Sat 04:40, the pause to 04:55, then 5 min to the shutdown at
+    // 05:00 — the weekend — and the rest from Mon 06:00.
+    expect(r.stops).toEqual([
+      { start: localDate(2026, 4, 9, 5), end: localDate(2026, 4, 11, 6) },
+    ]);
+    const once = calculateSchedule(
+      settings(localDate(2026, 4, 11, 6)),
+      [{ ...order(60), gapEnabled: true, gapAfterMin: 30 }, { ...order(60), id: 'b' }],
+      { now: localDate(2026, 4, 11, 6) },
+    );
+    expect(once.stops).toEqual([]);
+  });
+
   it('splits a weekend-crossing order into segments even with no buffers', () => {
     const start = localDate(2026, 4, 8, 22); // Fri 22:00
     const r = calculateSchedule(settings(start), [order(600)], { now: start });

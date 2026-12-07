@@ -264,15 +264,8 @@
   "results": {
     "title": "Result",
     "totalProduction": "Total Net Production Time",
-    "totalGap": "Total Gap Time",
     "endAt": "Queue Finish",
     "totalDuration": "Total Duration",
-    "durationParts": {
-      "production": "Production",
-      "pauses": "Pauses",
-      "stopped": "Line stopped",
-      "stoppedHint": "Nights, weekends, warm-up and shutdown, «Stop until…»"
-    },
     "totalPackages": "Total Packages",
     "breakdown": "Per-order Breakdown",
     "openOrder": "Tap to open the order in the calculator",
@@ -333,7 +326,14 @@
     "pausePassed": "date already passed",
     "sizePause": "Stop",
     "productionRank": "No. {{n}} in production",
-    "rankShort": "#{{n}}"
+    "rankShort": "#{{n}}",
+    "lineStops": {
+      "stops": "Stops",
+      "resumes": "Restarts",
+      "more_one": "▸ {{count}} more",
+      "more_other": "▸ {{count}} more",
+      "less": "▾ Less"
+    }
   },
   "units": {
     "day": "d",
