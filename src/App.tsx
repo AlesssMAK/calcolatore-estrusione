@@ -77,6 +77,7 @@ import {
 import { checkProduction, productionStatus } from './lib/productionCheck';
 import {
   payloadOf,
+  versionOf as asVersion,
   publishSaved,
   pushSavedToShared,
   toggleSavedTracking,
@@ -103,10 +104,22 @@ import AdminConfirmPage from './pages/AdminConfirmPage';
 import { useStartChoice } from './hooks/useStartChoice';
 import {
   fetchSharedCalc,
+  loadCompanyCalcs,
   updateSharedCalc,
   type SharedPayload,
   type CompanyCalc,
 } from './lib/sharedCalc';
+
+/** How often a synced calc on screen asks whether it changed elsewhere (as
+ *  the Produzione page reads its list). */
+const PULL_MS = 60_000;
+
+/** A field being typed in (a pull mustn't reopen the form under it). */
+const isTyping = (el: Element | null) =>
+  el instanceof HTMLInputElement ||
+  el instanceof HTMLTextAreaElement ||
+  el instanceof HTMLSelectElement ||
+  (el instanceof HTMLElement && el.isContentEditable);
 
 // The order + size currently in production ("active"): the not-yet-done step
 // (a size, or a whole single-size order) that runs first in time — the form
@@ -296,6 +309,17 @@ function CalculatorApp() {
   const completeRef = useRef<
     ((orderId: string, sizeIdx?: number) => void) | null
   >(null);
+  // The synced calc on screen as this device last had it in step with the
+  // shared document (opened, pulled, written): what it changed since is what
+  // a write carries over a newer version (pushSavedToShared).
+  const syncBaseRef = useRef<CalcVersion | null>(null);
+  // The calc on screen — a write answered after it changed follows nothing.
+  const editingIdRef = useRef(editingId);
+  useEffect(() => {
+    editingIdRef.current = editingId;
+  }, [editingId]);
+  // Whether the form holds changes not saved yet (a pull waits for them).
+  const formHasEditsRef = useRef<(() => boolean) | null>(null);
 
   // Prepend already-completed orders (shown as done) to a result for display.
   const withCompleted = (
@@ -543,17 +567,32 @@ function CalculatorApp() {
     isCurrent: boolean,
   ) => {
     followPush(
-      pushSavedToShared(meta, payload, entryId, settings.savedRetentionDays),
+      pushSavedToShared(meta, payload, entryId, settings.savedRetentionDays, {
+        base: isCurrent ? syncBaseRef.current : null,
+        schedule: currentSchedule(payload, company ? settings : null),
+      }),
       isCurrent,
       !!entryId,
+      payload,
     );
   };
-  // …and what it changes on screen.
-  const followPush = (push: SharedPush, isCurrent: boolean, saved: boolean) => {
+  // …and what it changes on screen: the new version — or, the shared one
+  // having moved on meanwhile, what was written (theirs carried over).
+  const followPush = (
+    push: SharedPush,
+    isCurrent: boolean,
+    saved: boolean,
+    pushed?: SharedPayload,
+  ) => {
     if (push !== 'detached') {
       if (isCurrent) {
-        void push.then((next) => {
-          if (next) setSyncMeta(next);
+        const id = editingIdRef.current;
+        void push.then((done) => {
+          if (!done || editingIdRef.current !== id) return;
+          setSyncMeta(done.sync);
+          const written = done.merged ?? pushed;
+          if (written) syncBaseRef.current = asVersion(written);
+          if (done.merged) showMerged(done.merged, done.sync);
         });
       }
       return;
@@ -636,7 +675,7 @@ function CalculatorApp() {
     if (!done) return;
     setSavedRefreshKey((k) => k + 1);
     const isCurrent = editingId === entry.id;
-    if (done.push) followPush(done.push, isCurrent, true);
+    if (done.push) followPush(done.push, isCurrent, true, payloadOf(done.updated));
     if (isCurrent) doRestore(done.updated, false, false);
   };
 
@@ -678,6 +717,8 @@ function CalculatorApp() {
     setShowOriginal(false);
     setFromSaved(true); // tracking a saved calc → enable "✓ Completa" buttons
     setSyncMeta(entry.sync ?? null); // re-attach to the shared doc, if any
+    syncBaseRef.current =
+      entry.sync && entry.values ? asVersion({ ...entry, values: entry.values }) : null;
     setEditingId(entry.id); // re-Calcola updates this saved entry in place
     const reopened = adv ? adv.values : entry.values;
     setRestoredValues(patch && reopened ? patch(reopened) : reopened);
@@ -715,6 +756,29 @@ function CalculatorApp() {
       return;
     }
     if (scroll) scrollToTop();
+  };
+
+  // Written with what was changed in Produzione meanwhile: the calc on screen
+  // becomes that (its copy in Salvati took it already).
+  const showMerged = (p: SharedPayload, sync: SyncMeta) => {
+    const id = editingIdRef.current;
+    const stored = loadHistory(settings.savedRetentionDays).find((e) => e.id === id);
+    if (stored) setSavedRefreshKey((k) => k + 1);
+    doRestore(
+      stored ?? {
+        id: id ?? `shared-${sync.id}`,
+        ts: Date.now(),
+        label: p.label ?? deriveLabel(p.result),
+        result: p.result,
+        values: p.values,
+        snapshot: p.snapshot,
+        completedRows: p.completedRows,
+        sync,
+      },
+      false,
+      false,
+    );
+    flashNotice(t('company.mergedShared'), 5000);
   };
 
   // Pull the latest server version of a synced entry; if newer than the local
@@ -1280,9 +1344,18 @@ function CalculatorApp() {
   };
 
   // While viewing a synced calc, pull the latest when the tab regains focus /
-  // becomes visible, so a follower sees the author's updates without reopening.
+  // becomes visible, so a follower sees the author's updates without reopening
+  // — and, staying on screen, once a minute when the company's list says it
+  // changed (a count set on the Produzione page, another device). Not while
+  // it's being worked on: unsaved changes in the form, a field being typed in,
+  // a window open over it — reopening it would take that away (their next
+  // write carries over what changed meanwhile instead).
   useEffect(() => {
     if (!syncMeta) return;
+    const busy = () =>
+      !!formHasEditsRef.current?.() ||
+      isTyping(document.activeElement) ||
+      !!document.querySelector('[role="dialog"]');
     const pull = () => {
       if (document.visibilityState === 'hidden') return;
       // A view-only company calc isn't in Salvati → use the one on screen.
@@ -1290,15 +1363,29 @@ function CalculatorApp() {
         loadHistory(settings.savedRetentionDays).find(
           (e) => e.id === editingId,
         ) ?? (restoredEntry?.id === editingId ? restoredEntry : undefined);
-      if (entry?.sync) {
-        void syncPull(entry).then((updated) => {
-          if (updated) doRestore(updated);
-        });
-      }
+      if (!entry?.sync) return;
+      // (the author's original only compares itself with Produzione)
+      const original = isOriginal(entry.sync);
+      if (!original && busy()) return;
+      void syncPull(entry).then((updated) => {
+        if (updated && !busy()) doRestore(updated, false, false);
+      });
     };
+    const code = company?.code;
+    const changed = async () => {
+      if (document.visibilityState === 'hidden' || busy() || !code) return;
+      // (only what changed comes with the list)
+      const list = await loadCompanyCalcs(code);
+      const row = list?.find((c) => c.id === syncMeta.id);
+      if (row && row.version > syncMeta.version) pull();
+    };
+    const tick = isOriginal(syncMeta)
+      ? undefined
+      : window.setInterval(() => void changed(), PULL_MS);
     window.addEventListener('focus', pull);
     document.addEventListener('visibilitychange', pull);
     return () => {
+      window.clearInterval(tick);
       window.removeEventListener('focus', pull);
       document.removeEventListener('visibilitychange', pull);
     };
@@ -1487,6 +1574,9 @@ function CalculatorApp() {
             }}
             registerGetValues={(fn) => {
               getFormValuesRef.current = fn;
+            }}
+            registerHasEdits={(fn) => {
+              formHasEditsRef.current = fn;
             }}
             openResultFor={openResultFor}
             revealOrder={revealOrder}

@@ -390,6 +390,7 @@
     "addToSaved": "Aggiungi ai Salvati",
     "addedToSaved": "Aggiunto ai Salvati: «{{label}}» — ora puoi modificarlo.",
     "readOnlySaved": "Sola lettura: modifiche salvate solo su questo dispositivo.",
+    "mergedShared": "Unito con le modifiche fatte nel frattempo in Produzione.",
     "localCopySuffix": "(copia locale)",
     "localCopyKept": "Le tue modifiche sono in Salvati: «{{label}}».",
     "pause": "Metti in pausa",

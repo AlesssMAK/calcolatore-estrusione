@@ -19,7 +19,7 @@ import {
   splitCompleted,
 } from './advance';
 import { calculateSchedule } from './calculator';
-import { producedAt, type CalcDiff, type CalcVersion } from './calcDiff';
+import { diffCalcs, producedAt, type CalcDiff, type CalcVersion } from './calcDiff';
 import { queueStatus } from './queue';
 import { insertMap, remapSizeGroup, removeMap, SIZE_ENTRY_GROUPS } from './sizeEntries';
 
@@ -295,6 +295,52 @@ export function setProducedNow(
   if (!order) return null;
   setProduced(order, sizeIdx, produced, target.result.mode);
   return recomputeNow(state, target, schedule, now);
+}
+
+/** What a difference is about: two with the same key change the same thing. */
+function diffKey(d: CalcDiff): string {
+  switch (d.kind) {
+    case 'setting':
+      return `setting:${d.key}`;
+    case 'orderSequence':
+      return 'orders';
+    case 'orderAdded':
+    case 'orderRemoved':
+      return `order:${d.orderId}`;
+    case 'orderField':
+      return `order:${d.orderId}:${d.field}`;
+    case 'sizeSequence':
+      return `sizes:${d.orderId}`;
+    case 'sizeAdded':
+    case 'sizeRemoved':
+      return `size:${d.orderId}:${d.sizeKey}`;
+    case 'sizeField':
+      return `size:${d.orderId}:${d.sizeKey}:${d.field}`;
+    case 'orderDone':
+      return `done:${d.orderId}`;
+    case 'produced':
+      return `made:${d.orderId}:${d.sizeKey}`;
+  }
+}
+
+/**
+ * A synced calc changed on this device (`base` → `mine`) while the shared
+ * version moved on (`base` → `theirs`: a count on the Produzione page,
+ * another device): `mine` with what they changed carried over — not where
+ * this device changed the same thing (its write is the later one).
+ * Recomputed from `now`. Null when they changed nothing this device didn't.
+ */
+export function carryTheirs(
+  base: CalcVersion,
+  mine: CalcVersion,
+  theirs: CalcVersion,
+  schedule: ScheduleSnapshot,
+  now: Date = new Date(),
+): CalcVersion | null {
+  const ours = new Set(diffCalcs(mine, base, now).map(diffKey));
+  const carried = diffCalcs(theirs, base, now).filter((d) => !ours.has(diffKey(d)));
+  if (carried.length === 0) return null;
+  return settleDiffs(mine, theirs, carried, 'original', schedule, now);
 }
 
 /** A working copy of `target` as of now (a "Calcolo fisso" stays as it is). */
