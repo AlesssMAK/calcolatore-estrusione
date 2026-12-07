@@ -1312,10 +1312,12 @@ function CalculatorApp() {
   // so does coming back from Piramide after it updated an order: that calc
   // opens (with the update applied, see onRestore).
   useEffect(() => {
-    // A calc picked on the Produzione page: open it as from the 🏭 list.
+    // A calc picked on the Produzione page: open it as from the 🏭 list
+    // (found with «Cerca» there: then on its orders that matched).
     const fromProduction = takeCompanyOpen();
     if (fromProduction) {
-      openCompanyCalc(fromProduction);
+      openCompanyCalc(fromProduction.calc);
+      revealAfterOpen(fromProduction.reveal);
       return;
     }
     const openId = popOpenSaved();

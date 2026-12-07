@@ -45,20 +45,25 @@ export function markLaunchDone(): void {
 }
 
 // A calc picked on the Produzione page, for the calculator to open as it
-// mounts (in memory: it's the same page load). Kept a moment, so a mount run
-// twice (React's dev StrictMode) still finds it.
-let pendingOpen: CompanyCalc | null = null;
+// mounts (in memory: it's the same page load) — found with «Cerca»: on its
+// orders that matched (`reveal`). Kept a moment, so a mount run twice
+// (React's dev StrictMode) still finds it.
+interface PendingOpen {
+  calc: CompanyCalc;
+  reveal: string[];
+}
+let pendingOpen: PendingOpen | null = null;
 
-export function stashCompanyOpen(calc: CompanyCalc): void {
-  pendingOpen = calc;
+export function stashCompanyOpen(calc: CompanyCalc, reveal: string[] = []): void {
+  pendingOpen = { calc, reveal };
 }
 
-export function takeCompanyOpen(): CompanyCalc | null {
-  const calc = pendingOpen;
-  if (calc) {
+export function takeCompanyOpen(): PendingOpen | null {
+  const open = pendingOpen;
+  if (open) {
     window.setTimeout(() => {
-      if (pendingOpen === calc) pendingOpen = null;
+      if (pendingOpen === open) pendingOpen = null;
     }, 0);
   }
-  return calc;
+  return open;
 }

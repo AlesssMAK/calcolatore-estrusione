@@ -24,15 +24,17 @@ import {
 const MAX = 20;
 
 type Order = SearchableOrder & { id: string };
+type Current = { label: string; orders: Order[]; completed: Order[] };
+const NO_CALC: Current = { label: '', orders: [], completed: [] };
 
 interface Props {
   onClose: () => void;
   /** This calc: its name, the orders in the form, and the ones already
-   *  completed. */
-  current: { label: string; orders: Order[]; completed: Order[] };
+   *  completed. None (the Produzione / Completati pages): only Produzione. */
+  current?: Current;
   /** The company's code: its Produzione list is searched too. */
   companyCode: string | null;
-  onOpenOrder: (orderId: string, completed: boolean) => void;
+  onOpenOrder?: (orderId: string, completed: boolean) => void;
   onOpenCompany: (calc: CompanyCalc, orderIds: string[]) => void;
 }
 
@@ -148,7 +150,7 @@ function FilterField({
  */
 export default function SearchDialog({
   onClose,
-  current,
+  current = NO_CALC,
   companyCode,
   onOpenOrder,
   onOpenCompany,
@@ -332,7 +334,7 @@ export default function SearchDialog({
                       key={o.id}
                       title={`#${current.orders.indexOf(o) + 1} ${o.orderNumber?.trim() || o.productName?.trim() || ''}`.trim()}
                       lines={[orderLine(o)]}
-                      onClick={() => onOpenOrder(o.id, false)}
+                      onClick={() => onOpenOrder?.(o.id, false)}
                     />
                   ))}
                   {found.completed.map(o => (
@@ -343,7 +345,7 @@ export default function SearchDialog({
                       }
                       badge={t('search.done')}
                       lines={[orderLine(o)]}
-                      onClick={() => onOpenOrder(o.id, true)}
+                      onClick={() => onOpenOrder?.(o.id, true)}
                     />
                   ))}
                 </Section>
