@@ -256,7 +256,17 @@
     "blockUp": "Sposta il blocco su",
     "blockDown": "Sposta il blocco giù",
     "toBlock": "Sposta nel Blocco {{n}}",
-    "takes": "Prende dal blocco:"
+    "takes": "Prende dal blocco:",
+    "newIn": "Nuovo Ordine · Blocco {{n}}",
+    "editNew": "Modifica Ordine Nuovo",
+    "newBlock": "Prodotto diverso dal Blocco {{n}}: l’ordine forma un nuovo blocco subito dopo.",
+    "newBlockStop": "Fermo prima del nuovo blocco",
+    "addNew": "Aggiungi",
+    "saveNew": "Salva",
+    "madeBadge": "Nuovo",
+    "addOrder": "Aggiungi Ordine",
+    "newOne": "Nuovo Ordine",
+    "newBlockOne": "Prodotto diverso: l’ordine forma un nuovo blocco subito dopo."
   },
   "results": {
     "title": "Risultato",
