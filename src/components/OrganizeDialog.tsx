@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -25,9 +25,15 @@ interface Props {
     free: number[],
     moved: Map<number, BlockParams>
   ) => void;
-  /** Disposizione «+»: a new order at the end of the form's `block`, in
-   *  the form's own card (what was moved here applied first). */
+  /** Disposizione «+»: a new order at the end of the form's `block` (what
+   *  was moved here applied first) — its card then shown here (`newOrder`). */
   onAddOrder: (block: number) => void;
+  /** The order being made: its card (the form's own), its block's number
+   *  (none: the only one). */
+  newOrder?: { block?: number; card: ReactNode } | null;
+  /** Back to the list with it / without it (taken back). */
+  onNewDone: () => void;
+  onNewCancel: () => void;
   /** The order just made that way (its id): marked in Disposizione. */
   made?: string;
   /** Produzione: the sizes' production order. */
@@ -52,6 +58,9 @@ export default function OrganizeDialog({
   onClose,
   onApplyLayout,
   onAddOrder,
+  newOrder,
+  onNewDone,
+  onNewCancel,
   made,
   onApplyQueue,
 }: Props) {
@@ -61,9 +70,18 @@ export default function OrganizeDialog({
   const [values] = useState(() => getValues());
   const [tab, setTab] = useState<Tab>('layout');
 
+  // Esc on the order being made: back to the list, with it.
+  const editingRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    editingRef.current = newOrder ? onNewDone : null;
+  });
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // (one a list in the card closes itself is not this)
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (editingRef.current) editingRef.current();
+      else onClose();
     };
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
@@ -98,6 +116,13 @@ export default function OrganizeDialog({
           <h2 className="pr-8 text-base font-semibold text-ink">
             {t('organize.title')}
           </h2>
+          {newOrder ? (
+            <p className="mt-1 text-xs font-semibold tracking-wide text-ink-soft uppercase">
+              {newOrder.block
+                ? t('organize.newIn', { n: newOrder.block })
+                : t('organize.newOne')}
+            </p>
+          ) : (
           <div
             role="tablist"
             aria-label={t('organize.title')}
@@ -125,12 +150,38 @@ export default function OrganizeDialog({
               </button>
             ))}
           </div>
+          )}
         </div>
+
+        {newOrder && (
+          // The order being made, in its own card (the form's).
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
+              {newOrder.card}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-neutral-100 px-4 py-3 sm:px-5">
+              <button
+                type="button"
+                onClick={onNewCancel}
+                className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-ink-soft shadow-sm transition hover:border-neutral-400 hover:text-ink"
+              >
+                {t('queue.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={onNewDone}
+                className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+              >
+                {t('organize.addNew')}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Both kept while switching (what was moved stays), one shown. */}
         <div
           className={
-            tab === 'layout' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'
+            tab === 'layout' && !newOrder ? 'flex min-h-0 flex-1 flex-col' : 'hidden'
           }
         >
           <LayoutEditor
@@ -144,14 +195,13 @@ export default function OrganizeDialog({
             onAdd={(block, layout) => {
               if (layout) onApplyLayout(...layout);
               onAddOrder(block);
-              onClose();
             }}
             made={made}
           />
         </div>
         <div
           className={
-            tab === 'production' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'
+            tab === 'production' && !newOrder ? 'flex min-h-0 flex-1 flex-col' : 'hidden'
           }
         >
           <QueueEditor

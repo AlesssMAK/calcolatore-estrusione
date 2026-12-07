@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
-interface RenderArgs {
+export interface SortableRenderArgs {
   /** Attach to the outer element that moves. */
   setNodeRef: (el: HTMLElement | null) => void;
   style: CSSProperties;
@@ -13,7 +13,7 @@ interface RenderArgs {
 
 interface Props {
   id: string;
-  children: (args: RenderArgs) => ReactNode;
+  children: (args: SortableRenderArgs) => ReactNode;
 }
 
 /** Thin render-prop wrapper around dnd-kit's useSortable, so a list item can

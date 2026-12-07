@@ -259,7 +259,9 @@
     "takes": "Takes from the block:",
     "madeBadge": "New",
     "addOrder": "Add Order",
-    "back": "Back to Organize"
+    "newIn": "New Order · Block {{n}}",
+    "newOne": "New Order",
+    "addNew": "Add"
   },
   "results": {
     "title": "Result",

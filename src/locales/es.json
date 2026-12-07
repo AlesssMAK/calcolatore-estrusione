@@ -259,7 +259,9 @@
     "takes": "Toma del bloque:",
     "madeBadge": "Nuevo",
     "addOrder": "Añadir Pedido",
-    "back": "Volver a Organizar"
+    "newIn": "Nuevo Pedido · Bloque {{n}}",
+    "newOne": "Nuevo Pedido",
+    "addNew": "Añadir"
   },
   "results": {
     "title": "Resultado",

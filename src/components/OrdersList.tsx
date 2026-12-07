@@ -40,7 +40,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import OrderNumberTag from './OrderNumberTag';
-import SortableItem from './SortableItem';
+import SortableItem, { type SortableRenderArgs } from './SortableItem';
 import type { TFunction } from 'i18next';
 import type { FormValues } from '../formSchema';
 import type { CalculatorMode } from '../types';
@@ -218,6 +218,12 @@ const squareBtnBase =
 
 /** A tracked calc's − / + of a row (a size, a Calcolo Avanzato entry): bare
  *  icons, as its other buttons. Two cells of a grid. */
+/** An order just made at the end of a block, and how to take it back. */
+interface NewInBlock {
+  id: string;
+  undo: () => void;
+}
+
 function BareRowButtons({
   onRemove,
   onAdd,
@@ -828,8 +834,8 @@ function OrdersList({
   // its product; the block's closing pause moves onto it (still the boundary).
   // Speed / cavity: inherited from the order above — the block's.
   // (Read live: «Organizza» may have just rearranged the form.) Returns the
-  // new order's id.
-  const addToBlock = (block: number): string | undefined => {
+  // new order's id, and how to take it back (its pause back on the block).
+  const addToBlock = (block: number): NewInBlock | undefined => {
     const live = getValues('orders') ?? [];
     const placed = placedCount(live) || live.length;
     const plan = blockEndInsert(live.slice(0, placed), block, gapMode);
@@ -849,17 +855,40 @@ function OrdersList({
       setValue(`orders.${plan.closer}.gapUntil`, NO_PAUSE.gapUntil, opts);
       setValue(`orders.${plan.closer}.gapReason`, NO_PAUSE.gapReason, opts);
     }
-    return order.id;
+    const undo = () => {
+      const now = getValues('orders') ?? [];
+      const i = now.findIndex((o) => o?.id === order.id);
+      if (i < 0) return;
+      remove(i);
+      // The block's pause back on its last order (unless it has one again).
+      const closer = i - 1;
+      if (plan.pause && closer >= 0 && !isGapEnabled(now[closer], { gapMode })) {
+        const opts = { shouldDirty: true, shouldValidate: true };
+        setValue(`orders.${closer}.gapEnabled`, plan.pause.gapEnabled, opts);
+        setValue(`orders.${closer}.gapAfterMin`, plan.pause.gapAfterMin, opts);
+        setValue(`orders.${closer}.gapUntil`, plan.pause.gapUntil, opts);
+        setValue(`orders.${closer}.gapReason`, plan.pause.gapReason, opts);
+      }
+    };
+    return { id: order.id, undo };
   };
 
-  // «Organizza › Disposizione» «+»: the new order is made here, in its card,
-  // which then leads back there (`back`); there it's marked (`made`).
-  const [organizeBack, setOrganizeBack] = useState<string | null>(null);
+  // «Organizza › Disposizione» «+»: the new order is made in its own card,
+  // shown in the dialog (`organizeNew`) — folded here meanwhile, its fields
+  // once at a time. Back in the list it's marked (`organizeMade`), in a
+  // fresh dialog (`organizeRev`: the form as it now is).
+  const [organizeNew, setOrganizeNew] = useState<NewInBlock | null>(null);
   const [organizeMade, setOrganizeMade] = useState<string | null>(null);
-  const openOrganize = (made: string | null = null) => {
-    setOrganizeBack(null);
-    setOrganizeMade(made);
+  const [organizeRev, setOrganizeRev] = useState(0);
+  const openOrganize = () => {
+    setOrganizeNew(null);
+    setOrganizeMade(null);
     setOrganizeOpen(true);
+  };
+  const backToOrganize = (made: string | null) => {
+    setOrganizeNew(null);
+    setOrganizeMade(made);
+    setOrganizeRev((r) => r + 1);
   };
 
   // Removing the last order placed in a block: the new ones simply become the
@@ -924,6 +953,8 @@ function OrdersList({
     field: (typeof fields)[number],
     idx: number,
     canDrag: boolean,
+    /** The order being made in «Organizza»: its card there. */
+    inDialog = false,
   ) => {
     const rowErr = errors.orders?.[idx];
     const wo = watchedOrders?.[idx];
@@ -953,13 +984,16 @@ function OrdersList({
       idx !== activeLoc.orderIdx &&
       !expandedOrders.has(field.id) &&
       !revealIds.has(wo?.id ?? '');
-    const jumpToResult = wo?.id ? openResultFor?.(wo.id) : undefined;
+    const jumpToResult =
+      wo?.id && !inDialog ? openResultFor?.(wo.id) : undefined;
+    // Being made in «Organizza»: folded here.
+    const madeInDialog = !inDialog && !!wo?.id && organizeNew?.id === wo.id;
 
     // Order-level actions — rendered in the speed row (OrderFields `actions`),
     // so the header holds only the order name.
     const headActions = (
       <>
-        {onComplete && (
+        {onComplete && !inDialog && (
           <button
             type="button"
             onClick={() => {
@@ -1014,23 +1048,25 @@ function OrdersList({
         >
           ⏸
         </button>
-        <button
-          type="button"
-          onClick={() => removeOrder(idx)}
-          disabled={fields.length <= 1}
-          className={`${squareBtnBase} border-neutral-300 bg-white text-ink-soft hover:border-danger hover:text-danger`}
-          title={t('orders.remove')}
-          aria-label={t('orders.remove')}
-        >
-          🗑
-        </button>
+        {!inDialog && (
+          <button
+            type="button"
+            onClick={() => removeOrder(idx)}
+            disabled={fields.length <= 1}
+            className={`${squareBtnBase} border-neutral-300 bg-white text-ink-soft hover:border-danger hover:text-danger`}
+            title={t('orders.remove')}
+            aria-label={t('orders.remove')}
+          >
+            🗑
+          </button>
+        )}
       </>
     );
     // A tracked calc: the same, bare icons in the order's number line.
     const useTotal = Boolean(watchedOrders?.[idx]?.useTotalLength);
     const headIcons = (
       <div className="order-1 ml-auto flex shrink-0 items-center">
-        {onComplete && (
+        {onComplete && !inDialog && (
           <BareButton
             title={t('orders.completeOrder')}
             onClick={() => {
@@ -1069,72 +1105,33 @@ function OrdersList({
         >
           <PauseIcon className={bareIconSize} />
         </BareButton>
-        <BareButton
-          title={t('orders.remove')}
-          onClick={() => removeOrder(idx)}
-          disabled={fields.length <= 1}
-          iconCls="text-ink-soft group-hover/ib:text-danger group-focus-visible/ib:text-danger"
-        >
-          <TrashIcon className={bareIconSize} />
-        </BareButton>
+        {!inDialog && (
+          <BareButton
+            title={t('orders.remove')}
+            onClick={() => removeOrder(idx)}
+            disabled={fields.length <= 1}
+            iconCls="text-ink-soft group-hover/ib:text-danger group-focus-visible/ib:text-danger"
+          >
+            <TrashIcon className={bareIconSize} />
+          </BareButton>
+        )}
       </div>
     );
 
-    return (
-      <SortableItem key={field.id} id={field.id}>
-        {({ setNodeRef, style, handleProps, isDragging }) =>
-          collapsed ? (
-            <div
-              ref={setNodeRef}
-              style={style}
-              // The whole card opens it, the end note under the button too.
-              onClick={() =>
-                setExpandedOrders((s) => new Set(s).add(field.id))
-              }
-              className="cursor-pointer rounded-lg border border-neutral-200 bg-surface-alt p-3 sm:p-4"
-            >
-              <button
-                type="button"
-                // Viewing control — kept in the read-only view.
-                data-view
-                title={t('orders.expandOrder')}
-                className="flex w-full flex-col items-start gap-1 text-left"
-              >
-                <span className="flex w-full items-center gap-2">
-                  {/* (as on the open card: just "#N" in red) */}
-                  <span className="shrink-0 text-sm font-bold text-brand-600 sm:text-base">
-                    #{idx + 1}
-                  </span>
-                  <OrderNumberTag value={wo?.orderNumber} />
-                  <MarqueeText
-                    text={oName || t('orders.order', { n: idx + 1 })}
-                    className="text-sm font-medium text-ink"
-                  />
-                  <span
-                    aria-hidden
-                    className="shrink-0 text-ink-soft"
-                  >
-                    ▸
-                  </span>
-                </span>
-                <span className="text-xs text-ink-soft">
-                  {sizesSummary}
-                </span>
-                {paramsSummary && (
-                  <span className="text-xs text-ink-soft">
-                    {paramsSummary}
-                  </span>
-                )}
-              </button>
-              <OrderEndNote idx={idx} t={t} withDuration />
-            </div>
-          ) : (
+    // The open card (in «Organizza»: no dragging, no jump to its result).
+    const openCard = ({
+      setNodeRef,
+      style,
+      handleProps,
+      isDragging,
+    }: Partial<SortableRenderArgs> = {}) => (
             <div
               ref={setNodeRef}
               style={style}
               data-order-card={wo?.id}
-              // (always there — the id above comes a render later)
-              data-order-slot=""
+              // (always there — the id above comes a render later; not in
+              // «Organizza»: the page isn't scrolled to it)
+              data-order-slot={inDialog ? undefined : ''}
               // A tap on the card itself (not a field or a button): its result.
               onPointerDownCapture={jumpToResult ? notePress : undefined}
               onClick={
@@ -1197,7 +1194,7 @@ function OrdersList({
               mode={mode}
               t={t}
               onCompleteSize={
-                onComplete
+                onComplete && !inDialog
                   ? (sizeIdx) => {
                       const id = watchedOrders?.[idx]?.id;
                       if (id) onComplete(id, sizeIdx);
@@ -1208,6 +1205,7 @@ function OrdersList({
                 // ▶ only within the block in production: another block is
                 // past a pause and can't jump ahead of it.
                 onPrioritize &&
+                !inDialog &&
                 (!activeLoc || blockOf[idx] === blockOf[activeLoc.orderIdx])
                   ? (sizeIdx) => onPrioritize(idx, sizeIdx)
                   : undefined
@@ -1229,22 +1227,77 @@ function OrdersList({
                   : undefined
               }
             />
-            {/* Made from «Organizza»: back there once done. */}
-            {organizeBack !== null && wo?.id === organizeBack && showOrganize && (
+          </div>
+    );
+    if (inDialog) return openCard();
+
+    return (
+      <SortableItem key={field.id} id={field.id}>
+        {({ setNodeRef, style, handleProps, isDragging }) =>
+          collapsed || madeInDialog ? (
+            <div
+              ref={setNodeRef}
+              style={style}
+              // The whole card opens it, the end note under the button too.
+              onClick={() =>
+                setExpandedOrders((s) => new Set(s).add(field.id))
+              }
+              className="cursor-pointer rounded-lg border border-neutral-200 bg-surface-alt p-3 sm:p-4"
+            >
               <button
                 type="button"
-                onClick={() => openOrganize(organizeBack)}
-                className="edit-only mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-brand-600 bg-white text-sm font-semibold text-brand-700 shadow-sm transition hover:bg-brand-50"
+                // Viewing control — kept in the read-only view.
+                data-view
+                title={t('orders.expandOrder')}
+                className="flex w-full flex-col items-start gap-1 text-left"
               >
-                <ArrangeIcon className="h-4 w-4" />
-                {t('organize.back')}
+                <span className="flex w-full items-center gap-2">
+                  {/* (as on the open card: just "#N" in red) */}
+                  <span className="shrink-0 text-sm font-bold text-brand-600 sm:text-base">
+                    #{idx + 1}
+                  </span>
+                  <OrderNumberTag value={wo?.orderNumber} />
+                  <MarqueeText
+                    text={oName || t('orders.order', { n: idx + 1 })}
+                    className="text-sm font-medium text-ink"
+                  />
+                  <span
+                    aria-hidden
+                    className="shrink-0 text-ink-soft"
+                  >
+                    ▸
+                  </span>
+                </span>
+                <span className="text-xs text-ink-soft">
+                  {sizesSummary}
+                </span>
+                {paramsSummary && (
+                  <span className="text-xs text-ink-soft">
+                    {paramsSummary}
+                  </span>
+                )}
               </button>
-            )}
-          </div>
-        )}
+              <OrderEndNote idx={idx} t={t} withDuration />
+            </div>
+          ) : (
+            openCard({ setNodeRef, style, handleProps, isDragging })
+          )
+        }
       </SortableItem>
     );
   };
+
+  // The order being made in «Organizza»: its card there, and its block.
+  const newIdx = organizeNew
+    ? (watchedOrders ?? []).findIndex((o) => o?.id === organizeNew.id)
+    : -1;
+  const newOrderCard =
+    newIdx >= 0 && fields[newIdx]
+      ? {
+          block: multiBlock ? blockOf[newIdx] + 1 : undefined,
+          card: renderOrder(fields[newIdx], newIdx, false, true),
+        }
+      : null;
 
   return (
     <section className="rounded-xl border border-neutral-200 bg-white p-3 shadow-sm sm:p-5">
@@ -1306,11 +1359,22 @@ function OrdersList({
 
       {organizeOpen && showOrganize && onApplyQueue && (
         <OrganizeDialog
+          // fresh once one is made / dropped: the form as it now is
+          key={organizeRev}
           mode={mode}
           queueSet={queueSet}
-          onClose={() => setOrganizeOpen(false)}
+          onClose={() => {
+            setOrganizeNew(null);
+            setOrganizeOpen(false);
+          }}
           onApplyLayout={applyLayout}
-          onAddOrder={(block) => setOrganizeBack(addToBlock(block) ?? null)}
+          onAddOrder={(block) => setOrganizeNew(addToBlock(block) ?? null)}
+          newOrder={newOrderCard}
+          onNewDone={() => backToOrganize(organizeNew?.id ?? null)}
+          onNewCancel={() => {
+            organizeNew?.undo();
+            backToOrganize(null);
+          }}
           made={organizeMade ?? undefined}
           onApplyQueue={onApplyQueue}
         />
