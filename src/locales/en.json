@@ -230,9 +230,11 @@
       "layout": "Layout",
       "production": "Production"
     },
-    "layoutHint": "Where the orders stand: in the form, in the results and so in production. Drag (⠿) or use ↑↓: a block moves whole, an order within its block; the pauses stay between the blocks. To take an order into another block, drag it in the form.",
+    "layoutHint": "Where the orders stand: in the form, in the results and so in production. Drag (⠿) or use ↑↓: a block moves whole; an order into another block too, taking its parameters. The pauses stay between the blocks.",
     "blockUp": "Move the block up",
-    "blockDown": "Move the block down"
+    "blockDown": "Move the block down",
+    "toBlock": "Move into Block {{n}}",
+    "takes": "Takes from the block:"
   },
   "results": {
     "title": "Result",

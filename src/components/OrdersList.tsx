@@ -57,13 +57,13 @@ import {
   blockEndInsert,
   blockIndexes,
   isGapEnabled,
+  layoutBlocks,
   leaveBlock,
   moveBlock,
   moveInBlock,
   moveToBlock,
   NO_PAUSE,
   placedCount,
-  rearrangeBlocks,
   samePause,
   type Rearrangement,
 } from '../utils/blocks';
@@ -450,7 +450,7 @@ function OrdersList({
   const applyArrangement = (
     r: Rearrangement,
     live: FormValues['orders'],
-    moved?: { id: string; params: BlockParams },
+    moved: { id: string; params: BlockParams }[] = [],
   ) => {
     // A copy: setValue writes into the very order objects the form holds.
     const before = live.map((o) => ({ ...o }));
@@ -472,9 +472,10 @@ function OrdersList({
       setValue(`orders.${i}.gapReason`, next.gapReason, opts);
     });
     const now = getValues('orders').map((o) => ({ ...o }));
-    if (moved) {
-      const at = now.findIndex((o) => o.id === moved.id);
-      const { productName, speedMPerMin, cavity } = moved.params;
+    for (const m of moved) {
+      const at = now.findIndex((o) => o.id === m.id);
+      if (at === -1) continue;
+      const { productName, speedMPerMin, cavity } = m.params;
       setValue(`orders.${at}.unplaced`, undefined, opts);
       if (productName?.trim()) setValue(`orders.${at}.productName`, productName, opts);
       if (speedMPerMin !== undefined) {
@@ -486,11 +487,12 @@ function OrdersList({
         now[at].cavity = cavity;
       }
     }
+    const movedIds = new Set(moved.map((m) => m.id));
     for (const key of ['speedMPerMin', 'cavity'] as const) {
       const was = new Map(before.map((o, i) => [o.id, effectiveValue(before, i, key)]));
       now.forEach((o, i) => {
         const v = was.get(o.id);
-        if (o.id === moved?.id || v === undefined) return;
+        if (movedIds.has(o.id) || v === undefined) return;
         if (effectiveValue(now, i, key) === v) return;
         setValue(`orders.${i}.${key}`, v, opts);
         now[i][key] = v;
@@ -514,28 +516,29 @@ function OrdersList({
     };
     return { r, before, params };
   };
-  // «Organizza › Disposizione»: the blocks laid out anew (orders within their
-  // own block; the pauses stay on the boundaries), the new orders among
-  // themselves under them.
-  const applyLayout = (layout: number[][], freeOrder: number[]) => {
+  // «Organizza › Disposizione»: the blocks laid out anew (the pauses stay on
+  // the boundaries, a block left empty goes with its pause), the new orders
+  // waiting under them; an order now in another block takes its parameters.
+  const applyLayout = (
+    layout: number[][],
+    freeOrder: number[],
+    moved: Map<number, BlockParams>,
+  ) => {
     const before = getValues('orders');
-    const r = rearrangeBlocks(before.slice(0, placedN), layout, gapMode);
-    if (r) applyArrangement(r, before);
-    const cur = freeIdx.slice();
-    freeOrder.forEach((old, i) => {
-      const pos = cur.indexOf(old);
-      if (pos === -1 || pos === i) return;
-      move(placedN + pos, placedN + i);
-      cur.splice(i, 0, ...cur.splice(pos, 1));
-    });
+    const r = layoutBlocks(before, layout, freeOrder, gapMode);
+    if (!r) return;
+    applyArrangement(
+      r,
+      before,
+      [...moved].map(([i, params]) => ({ id: before[i].id, params })),
+    );
   };
   const placeInBlock = (from: number, to: number, after: boolean) => {
     const plan = planMove(from, to, after);
     if (!plan) return;
-    applyArrangement(plan.r, plan.before, {
-      id: plan.before[from].id,
-      params: plan.params,
-    });
+    applyArrangement(plan.r, plan.before, [
+      { id: plan.before[from].id, params: plan.params },
+    ]);
   };
 
   // Moving an order into another block waits for a confirmation (it takes
@@ -667,14 +670,16 @@ function OrdersList({
     const before = getValues('orders');
     const r = moveToBlock(before, idx, to, true, gapMode);
     if (!r) return;
-    applyArrangement(r, before, {
-      id: before[idx].id,
-      params: {
-        productName: np.name,
-        speedMPerMin: effectiveValue(before, to, 'speedMPerMin'),
-        cavity: effectiveValue(before, to, 'cavity'),
+    applyArrangement(r, before, [
+      {
+        id: before[idx].id,
+        params: {
+          productName: np.name,
+          speedMPerMin: effectiveValue(before, to, 'speedMPerMin'),
+          cavity: effectiveValue(before, to, 'cavity'),
+        },
       },
-    });
+    ]);
     reveal(before[idx].id);
   };
   // A block of its own: the first order of a block stays where it is, any

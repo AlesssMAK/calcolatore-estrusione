@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import BareButton from './BareButton';
 import { CloseIcon } from './ActionIcons';
 import LayoutEditor from './LayoutEditor';
+import type { BlockParams } from './MoveToBlockModal';
 import QueueEditor from './QueueEditor';
 import type { FormValues } from '../formSchema';
 import type { CalculatorMode } from '../types';
@@ -17,9 +18,13 @@ interface Props {
   /** A custom production order is set (a dot on its tab). */
   queueSet: boolean;
   onClose: () => void;
-  /** Disposizione: the blocks (old indexes, in the new order) and the new
-   *  orders under them. */
-  onApplyLayout: (blocks: number[][], free: number[]) => void;
+  /** Disposizione: the blocks (old indexes, in the new order), the new
+   *  orders under them, and what an order now in another block takes. */
+  onApplyLayout: (
+    blocks: number[][],
+    free: number[],
+    moved: Map<number, BlockParams>
+  ) => void;
   /** Produzione: the sizes' production order. */
   onApplyQueue: (seq: SeqStep[]) => void;
 }
@@ -125,8 +130,8 @@ export default function OrganizeDialog({
             orders={values.orders ?? []}
             gapMode={values.settings?.gapMode}
             onCancel={onClose}
-            onApply={(blocks, free) => {
-              onApplyLayout(blocks, free);
+            onApply={(blocks, free, moved) => {
+              onApplyLayout(blocks, free, moved);
               onClose();
             }}
           />

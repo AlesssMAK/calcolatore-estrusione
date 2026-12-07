@@ -230,9 +230,11 @@
       "layout": "Disposizione",
       "production": "Produzione"
     },
-    "layoutHint": "Dove stanno gli ordini: nel modulo, nei risultati e quindi in produzione. Trascina (⠿) o usa ↑↓: un blocco si sposta intero, un ordine nel suo blocco; le pause restano tra i blocchi. In un altro blocco un ordine si porta trascinandolo nel modulo.",
+    "layoutHint": "Dove stanno gli ordini: nel modulo, nei risultati e quindi in produzione. Trascina (⠿) o usa ↑↓: un blocco si sposta intero; un ordine anche in un altro blocco, e ne prende i parametri. Le pause restano tra i blocchi.",
     "blockUp": "Sposta il blocco su",
-    "blockDown": "Sposta il blocco giù"
+    "blockDown": "Sposta il blocco giù",
+    "toBlock": "Sposta nel Blocco {{n}}",
+    "takes": "Prende dal blocco:"
   },
   "results": {
     "title": "Risultato",

@@ -1,14 +1,16 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
   KeyboardSensor,
   PointerSensor,
   closestCenter,
+  useDroppable,
   useSensor,
   useSensors,
   type CollisionDetection,
   type DragEndEvent,
+  type DragMoveEvent,
 } from '@dnd-kit/core';
 import {
   SortableContext,
@@ -20,14 +22,18 @@ import OrderNumberTag from './OrderNumberTag';
 import SortableItem from './SortableItem';
 import MarqueeText from './MarqueeText';
 import PauseChip from './PauseChip';
+import type { BlockParams } from './MoveToBlockModal';
 import type { FormValues } from '../formSchema';
 import type { GapMode } from '../types';
-import { blockLists, pauseOf, placedCount } from '../utils/blocks';
+import { blockLists, layoutMoves, pauseOf, placedCount } from '../utils/blocks';
+import { effectiveValue } from '../utils/inherit';
 import { sizesText } from '../utils/search';
+import { sizesLine } from '../utils/sizeGroups';
 
-/** A group of orders moved together here: a block, or the new ones. */
-interface Group {
+/** A block here: what it was (`home`, its index when opened) and its orders. */
+interface Block {
   key: string;
+  home: number;
   items: number[];
 }
 
@@ -36,25 +42,55 @@ interface Props {
   orders: FormValues['orders'];
   gapMode?: GapMode;
   onCancel: () => void;
-  /** The blocks (old indexes, in the new order) and the new orders under them. */
-  onApply: (blocks: number[][], free: number[]) => void;
+  /** The blocks by position (old indexes, in the new order; a block left empty
+   *  goes with its pause), the new orders still waiting under them, and what
+   *  each order now in another block takes over from it. */
+  onApply: (
+    blocks: number[][],
+    free: number[],
+    moved: Map<number, BlockParams>
+  ) => void;
 }
 
 const FREE = 'free';
 const orderId = (i: number) => `o:${i}`;
+const emptyId = (key: string) => `e:${key}`;
 
 const arrowCls =
   'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-300 bg-white text-sm text-ink-soft shadow-sm transition hover:border-brand-500 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-neutral-300 disabled:hover:text-ink-soft';
 const handleCls =
   'flex h-8 w-5 shrink-0 cursor-grab touch-none items-center justify-center text-neutral-400 transition hover:text-ink-soft active:cursor-grabbing';
 
+/** Where a dragged order would land in another block. */
+const DropLine = () => (
+  <li aria-hidden className="h-0.5 rounded-full bg-brand-500" />
+);
+
+/** A block left empty: an order can still be dropped in (it then stays). */
+function EmptyBlock({ id, children }: { id: string; children: ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <li
+      ref={setNodeRef}
+      className={`rounded-md border border-dashed px-2 py-2 text-xs ${
+        isOver
+          ? 'border-brand-500 bg-brand-50 text-ink'
+          : 'border-amber-300 bg-amber-50 text-amber-900'
+      }`}
+    >
+      {children}
+    </li>
+  );
+}
+
 /**
  * «Organizza › Disposizione»: where the orders stand — in the form, in the
  * results, and so in production. A block (the orders between two pauses)
- * moves whole, an order within its block (drag the ⠿ handle, or ↑/↓); the
- * pauses stay between the blocks. The new orders, under the blocks, among
- * themselves. Into another block an order still goes in the form (it takes
- * that block's parameters, asked first).
+ * moves whole; an order anywhere, into another block too (drag the ⠿ handle,
+ * or ↑/↓ past its block's edge) — it then takes that block's parameters
+ * (product, speed, cavity), shown on it. The pauses stay between the blocks;
+ * a block left empty goes with its pause. The new orders wait under the
+ * blocks, until put into one.
  */
 export default function LayoutEditor({
   orders,
@@ -63,17 +99,21 @@ export default function LayoutEditor({
   onApply,
 }: Props) {
   'use no memo';
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const placedN = placedCount(orders) || orders.length;
   const placed = orders.slice(0, placedN);
   // The blocks as they are (their boundaries' pauses stay where they are).
   const [initial] = useState(() => blockLists(placed, gapMode));
-  const [blocks, setBlocks] = useState<Group[]>(() =>
-    initial.map((items, k) => ({ key: `b:${k}`, items }))
+  const [blocks, setBlocks] = useState<Block[]>(() =>
+    initial.map((items, k) => ({ key: `b:${k}`, home: k, items }))
   );
   const [free, setFree] = useState<number[]>(() =>
     orders.map((_, i) => i).slice(placedN)
   );
+  const [dropHint, setDropHint] = useState<{
+    id: string;
+    after: boolean;
+  } | null>(null);
   const boundary = initial.map(list =>
     pauseOf(placed[list[list.length - 1]], gapMode)
   );
@@ -82,60 +122,106 @@ export default function LayoutEditor({
     blocks.some((b, k) => b.items.join() !== initial[k].join()) ||
     free.some((i, j) => i !== placedN + j);
 
+  // What an order now in another block takes over (see layoutMoves).
+  const paramsOf = (i: number): BlockParams => ({
+    productName: orders[i]?.productName,
+    speedMPerMin: effectiveValue(orders, i, 'speedMPerMin'),
+    cavity: effectiveValue(orders, i, 'cavity'),
+  });
+  const moved = layoutMoves(orders, blocks, paramsOf, gapMode);
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { delay: 200, tolerance: 8 },
     }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
-  // Which group an id belongs to: a block's own key, or its orders.
+  // Which group an id belongs to: the blocks themselves, a block (its orders,
+  // or the drop spot of an empty one), or the new orders.
   const groupOf = (id: string): string | null => {
     if (id.startsWith('b:')) return 'blocks';
+    if (id.startsWith('e:')) return id.slice(2);
     const i = Number(id.slice(2));
     return (
       blocks.find(b => b.items.includes(i))?.key ??
       (free.includes(i) ? FREE : null)
     );
   };
-  // A block among the blocks; an order within its own group.
+  // A block among the blocks; an order into any block — among the new ones
+  // only when it's new itself.
+  const canDrop = (active: string, target: string) => {
+    const a = groupOf(active);
+    const g = groupOf(target);
+    if (!a || !g) return false;
+    if (a === 'blocks' || g === 'blocks') return a === g;
+    return g !== FREE || a === FREE;
+  };
   const collision: CollisionDetection = args =>
     closestCenter({
       ...args,
-      droppableContainers: args.droppableContainers.filter(
-        c => groupOf(String(c.id)) === groupOf(String(args.active.id))
+      droppableContainers: args.droppableContainers.filter(c =>
+        canDrop(String(args.active.id), String(c.id))
       ),
     });
 
-  const moveInGroup = (group: string, from: number, to: number) => {
-    if (group === FREE) {
-      setFree(cur => arrayMove(cur, from, to));
+  const itemsOf = (group: string) =>
+    group === FREE ? free : (blocks.find(b => b.key === group)?.items ?? []);
+  const setItems = (group: string, f: (items: number[]) => number[]) => {
+    if (group === FREE) setFree(f);
+    else
+      setBlocks(cur =>
+        cur.map(b => (b.key === group ? { ...b, items: f(b.items) } : b))
+      );
+  };
+  // An order to `pos` of a group (its own or another one).
+  const moveOrder = (i: number, to: string, pos: number) => {
+    const from = groupOf(orderId(i));
+    if (!from) return;
+    if (from === to) {
+      setItems(to, items => arrayMove(items, items.indexOf(i), pos));
       return;
     }
-    setBlocks(cur =>
-      cur.map(b =>
-        b.key === group ? { ...b, items: arrayMove(b.items, from, to) } : b
-      )
+    setItems(from, items => items.filter(x => x !== i));
+    setItems(to, items => [...items.slice(0, pos), i, ...items.slice(pos)]);
+  };
+
+  const isBelow = (e: DragMoveEvent | DragEndEvent) => {
+    const r = e.active.rect.current.translated;
+    const o = e.over?.rect;
+    return !!r && !!o && r.top + r.height / 2 > o.top + o.height / 2;
+  };
+  // Into another group: a line where it would land.
+  const onDragMove = (e: DragMoveEvent) => {
+    const a = String(e.active.id);
+    const o = e.over ? String(e.over.id) : null;
+    const hint =
+      o?.startsWith('o:') && !a.startsWith('b:') && groupOf(a) !== groupOf(o)
+        ? { id: o, after: isBelow(e) }
+        : null;
+    setDropHint(h =>
+      h?.id === hint?.id && h?.after === hint?.after ? h : hint
     );
   };
   const onDragEnd = (e: DragEndEvent) => {
+    setDropHint(null);
     const { active, over } = e;
     if (!over || active.id === over.id) return;
     const a = String(active.id);
     const o = String(over.id);
-    const group = groupOf(a);
-    if (!group || group !== groupOf(o)) return;
-    if (group === 'blocks') {
+    if (!canDrop(a, o)) return;
+    if (a.startsWith('b:')) {
       const keys = blocks.map(b => b.key);
       setBlocks(cur => arrayMove(cur, keys.indexOf(a), keys.indexOf(o)));
       return;
     }
-    const items =
-      group === FREE ? free : blocks.find(b => b.key === group)!.items;
-    moveInGroup(
-      group,
-      items.indexOf(Number(a.slice(2))),
-      items.indexOf(Number(o.slice(2)))
-    );
+    const i = Number(a.slice(2));
+    const to = groupOf(o)!;
+    if (o.startsWith('e:')) {
+      moveOrder(i, to, 0);
+      return;
+    }
+    const at = itemsOf(to).indexOf(Number(o.slice(2)));
+    moveOrder(i, to, groupOf(a) === to ? at : at + (isBelow(e) ? 1 : 0));
   };
 
   // The orders' numbers as they'll be (#1 …), counted down the blocks.
@@ -144,78 +230,126 @@ export default function LayoutEditor({
     position.set(i, n + 1)
   );
 
-  const orderRow = (i: number, group: string, idx: number, count: number) => {
+  const num = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
+  const takesText = (p: BlockParams) =>
+    [
+      p.productName?.trim(),
+      p.speedMPerMin !== undefined && `${num(p.speedMPerMin)} m/min`,
+      p.cavity !== undefined && `${t('orders.cavity')} ${num(p.cavity)}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+  // ↑/↓ of an order: within its group, and past its edge into the block next
+  // to it (a new order up into the last block).
+  const stepOf = (group: string, idx: number, dir: -1 | 1) => {
+    const items = itemsOf(group);
+    if (items[idx + dir] !== undefined) {
+      return { to: group, pos: idx + dir, block: null as number | null };
+    }
+    if (group === FREE) {
+      return dir < 0 && blocks.length > 0
+        ? {
+            to: blocks[blocks.length - 1].key,
+            pos: blocks[blocks.length - 1].items.length,
+            block: blocks.length,
+          }
+        : null;
+    }
+    const k = blocks.findIndex(b => b.key === group) + dir;
+    const next = blocks[k];
+    if (!next) return null;
+    return { to: next.key, pos: dir < 0 ? next.items.length : 0, block: k + 1 };
+  };
+
+  const orderRow = (i: number, group: string, idx: number) => {
     const o = orders[i];
-    const sizes = sizesText(o);
+    const sizes =
+      !o.useTotalLength && o.sizes?.length ? sizesLine(o.sizes) : sizesText(o);
+    const takes = moved.get(i);
+    const arrow = (dir: -1 | 1) => {
+      const step = stepOf(group, idx, dir);
+      const title = step?.block
+        ? t('organize.toBlock', { n: step.block })
+        : t(dir < 0 ? 'queue.moveUp' : 'queue.moveDown');
+      return (
+        <button
+          type="button"
+          onClick={() => step && moveOrder(i, step.to, step.pos)}
+          disabled={!step}
+          aria-label={title}
+          title={title}
+          className={`${arrowCls} ${
+            step?.block ? 'border-dashed border-brand-300 text-brand-700' : ''
+          }`}
+        >
+          {dir < 0 ? '↑' : '↓'}
+        </button>
+      );
+    };
     return (
-      <SortableItem key={i} id={orderId(i)}>
-        {({ setNodeRef, style, handleProps }) => (
-          <li
-            ref={setNodeRef}
-            style={style}
-            className="flex items-center gap-2 rounded-md border border-neutral-200 bg-white px-2 py-1.5"
-          >
-            <button
-              type="button"
-              {...handleProps}
-              aria-label={t('orders.reorder')}
-              title={t('orders.reorder')}
-              className={handleCls}
+      <Fragment key={i}>
+        {dropHint?.id === orderId(i) && !dropHint.after && <DropLine />}
+        <SortableItem id={orderId(i)}>
+          {({ setNodeRef, style, handleProps }) => (
+            <li
+              ref={setNodeRef}
+              style={style}
+              className={`flex items-center gap-2 rounded-md border bg-white px-2 py-1.5 ${
+                takes ? 'border-amber-300' : 'border-neutral-200'
+              }`}
             >
-              ⠿
-            </button>
-            <span className="shrink-0 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-bold text-brand-700">
-              #{position.get(i)}
-            </span>
-            <OrderNumberTag value={o.orderNumber} />
-            <span className="min-w-0 flex-1">
-              {o.productName?.trim() ? (
-                <MarqueeText
-                  text={o.productName.trim()}
-                  className="text-sm font-medium text-ink"
-                />
-              ) : (
-                <span className="block text-sm text-ink-soft">—</span>
-              )}
-              {sizes && (
-                <span className="block truncate text-[11px] text-ink-soft">
-                  {sizes}
-                </span>
-              )}
-            </span>
-            <button
-              type="button"
-              onClick={() => moveInGroup(group, idx, idx - 1)}
-              disabled={idx === 0}
-              aria-label={t('queue.moveUp')}
-              title={t('queue.moveUp')}
-              className={arrowCls}
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              onClick={() => moveInGroup(group, idx, idx + 1)}
-              disabled={idx === count - 1}
-              aria-label={t('queue.moveDown')}
-              title={t('queue.moveDown')}
-              className={arrowCls}
-            >
-              ↓
-            </button>
-          </li>
-        )}
-      </SortableItem>
+              <button
+                type="button"
+                {...handleProps}
+                aria-label={t('orders.reorder')}
+                title={t('orders.reorder')}
+                className={handleCls}
+              >
+                ⠿
+              </button>
+              <span className="shrink-0 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-bold text-brand-700">
+                #{position.get(i)}
+              </span>
+              <OrderNumberTag value={o.orderNumber} />
+              <span className="min-w-0 flex-1">
+                {o.productName?.trim() ? (
+                  <MarqueeText
+                    text={o.productName.trim()}
+                    className="text-sm font-medium text-ink"
+                  />
+                ) : (
+                  <span className="block text-sm text-ink-soft">—</span>
+                )}
+                {sizes && (
+                  <span className="block truncate text-[11px] text-ink-soft">
+                    {sizes}
+                  </span>
+                )}
+                {takes && (
+                  <span className="block text-[11px] leading-snug text-amber-800">
+                    ↪ {t('organize.takes')} {takesText(takes) || '—'}
+                  </span>
+                )}
+              </span>
+              {arrow(-1)}
+              {arrow(1)}
+            </li>
+          )}
+        </SortableItem>
+        {dropHint?.id === orderId(i) && dropHint.after && <DropLine />}
+      </Fragment>
     );
   };
 
-  const orderList = (group: string, items: number[]) => (
+  const orderList = (group: string, items: number[], empty?: ReactNode) => (
     <SortableContext
       items={items.map(orderId)}
       strategy={verticalListSortingStrategy}
     >
       <ol className="space-y-1.5">
-        {items.map((i, idx) => orderRow(i, group, idx, items.length))}
+        {items.length === 0 && empty}
+        {items.map((i, idx) => orderRow(i, group, idx))}
       </ol>
     </SortableContext>
   );
@@ -230,7 +364,9 @@ export default function LayoutEditor({
         <DndContext
           sensors={sensors}
           collisionDetection={collision}
+          onDragMove={onDragMove}
           onDragEnd={onDragEnd}
+          onDragCancel={() => setDropHint(null)}
         >
           {multi ? (
             <SortableContext
@@ -291,7 +427,19 @@ export default function LayoutEditor({
                               ↓
                             </button>
                           </div>
-                          {orderList(b.key, b.items)}
+                          {orderList(
+                            b.key,
+                            b.items,
+                            <EmptyBlock id={emptyId(b.key)}>
+                              ⚠{' '}
+                              {t(
+                                boundary[k]
+                                  ? 'orders.moveEmpties'
+                                  : 'orders.moveEmptiesNoPause',
+                                { n: k + 1 }
+                              )}
+                            </EmptyBlock>
+                          )}
                         </li>
                       )}
                     </SortableItem>
@@ -332,7 +480,8 @@ export default function LayoutEditor({
           onClick={() =>
             onApply(
               blocks.map(b => b.items),
-              free
+              free,
+              moved
             )
           }
           disabled={!changed}

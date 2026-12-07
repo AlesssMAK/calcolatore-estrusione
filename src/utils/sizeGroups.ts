@@ -45,3 +45,51 @@ export function groupRuns(order: number[], groups: number[]): number[][] {
   });
   return runs;
 }
+
+/** A size, as far as its group and the stop after it go. */
+interface GroupedSize {
+  group?: number;
+  gapEnabled?: boolean;
+  sheets?: number;
+  length?: number;
+}
+
+/** Each size's group as the order card frames it — its number down the order
+ *  (1, 2…) and its title — when the order is split in groups; null when it
+ *  isn't. */
+export function sizeGroupLabels(order: {
+  sizes?: (GroupedSize | undefined)[];
+  sizeGroupTitles?: Record<string, string>;
+}): { n: number; title?: string }[] | null {
+  const sizes = order.sizes ?? [];
+  const groups = sizes.map(groupOf);
+  const runs = groupRuns(
+    sizes.map((_, i) => i),
+    groups,
+  );
+  if (runs.length < 2) return null;
+  const out: { n: number; title?: string }[] = [];
+  runs.forEach((run, k) => {
+    const title = order.sizeGroupTitles?.[`g${groups[run[0]]}`]?.trim() || undefined;
+    for (const i of run) out[i] = { n: k + 1, title };
+  });
+  return out;
+}
+
+/** An order's sizes on one line, «count × length», split as in its card: «│»
+ *  between two groups, «⏸» after a size with a stop (not the last one — that
+ *  is the order's pause). Empty sizes are left out. */
+export function sizesLine(sizes: (GroupedSize | undefined)[]): string {
+  const groups = sizes.map(groupOf);
+  const kept = sizes.map((_, i) => i).filter((i) => sizes[i]?.sheets || sizes[i]?.length);
+  return kept
+    .map((i, k) => {
+      const text = `${sizes[i]?.sheets ?? '—'} × ${sizes[i]?.length ?? '—'}`;
+      const next = kept[k + 1];
+      if (next === undefined) return text;
+      const stop = sizes[i]?.gapEnabled && i < sizes.length - 1 ? ' ⏸' : '';
+      const sep = groups[i] !== groups[next] ? ' │ ' : stop ? ' ' : ', ';
+      return text + stop + sep;
+    })
+    .join('');
+}

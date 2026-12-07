@@ -23,6 +23,7 @@ import type { CalculatorMode } from '../types';
 import { liveSchedule } from '../utils/liveSchedule';
 import { blockIndexes, pauseOf } from '../utils/blocks';
 import PauseChip from './PauseChip';
+import { sizeGroupLabels } from '../utils/sizeGroups';
 import {
   naturalSequence,
   resolveSequence,
@@ -67,6 +68,8 @@ function QueueEditor({ mode, values, onCancel, onApply }: Props) {
       coordinateGetter: sortableKeyboardCoordinates,
     }),
   );
+  // The orders' size groups (a frame each in the card): a tag on their steps.
+  const groupLabels = orders.map((o) => sizeGroupLabels(o));
   // Which block each step is in; the block's closing order carries its pause.
   const blockOf = blockIndexes(orders, values.settings?.gapMode);
   const blockOfStep = (st: SeqStep | undefined) => (st ? blockOf[st.orderIdx] : -1);
@@ -120,6 +123,24 @@ function QueueEditor({ mode, values, onCancel, onApply }: Props) {
                     i < seq.length - 1 && blockOfStep(seq[i + 1]) !== b
                       ? pauseOf(orders[closerOf(b)], values.settings?.gapMode)
                       : null;
+                  // A stop after this size goes with it, wherever it's made
+                  // (as calculated) — when more work follows.
+                  const order = orders[s.orderIdx];
+                  const size =
+                    s.sizeIdx !== null && !order?.useTotalLength
+                      ? order?.sizes?.[s.sizeIdx]
+                      : undefined;
+                  const sizeStop =
+                    size?.gapEnabled &&
+                    s.sizeIdx! < (order?.sizes?.length ?? 0) - 1 &&
+                    i < seq.length - 1
+                      ? size
+                      : null;
+                  // Its group in the order card, when the order has several.
+                  const group =
+                    s.sizeIdx !== null && !order?.useTotalLength
+                      ? groupLabels[s.orderIdx]?.[s.sizeIdx]
+                      : undefined;
                   return (
                     <Fragment key={stepKey(s)}>
                       <SortableItem id={stepKey(s)}>
@@ -150,8 +171,15 @@ function QueueEditor({ mode, values, onCancel, onApply }: Props) {
                             </span>
                             <OrderNumberTag value={info.orderNumber} />
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-medium text-ink">
-                                {info.size}
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-sm font-medium text-ink">
+                                  {info.size}
+                                </span>
+                                {group && (
+                                  <span className="max-w-[45%] shrink-0 truncate rounded border border-neutral-200 bg-neutral-50 px-1 text-[10px] text-ink-soft">
+                                    {group.title ?? t('orders.groupN', { n: group.n })}
+                                  </span>
+                                )}
                               </span>
                               {info.name && (
                                 // A long product name scrolls.
@@ -192,6 +220,9 @@ function QueueEditor({ mode, values, onCancel, onApply }: Props) {
                           </li>
                         )}
                       </SortableItem>
+                      {sizeStop && (
+                        <PauseChip pause={sizeStop} label={t('orders.sizePause')} />
+                      )}
                       {pauseAfter && <PauseChip pause={pauseAfter} />}
                     </Fragment>
                   );
