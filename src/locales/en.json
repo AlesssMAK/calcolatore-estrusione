@@ -22,6 +22,7 @@
     "hint": "Type an order number, a product or a size (e.g. 2500 or 200x2500). With «Filters» you search one field only.",
     "filters": "Filters",
     "clearFilters": "Clear Filters",
+    "productList": "Product List",
     "fields": {
       "orderNumber": "Order Number",
       "product": "Product",
