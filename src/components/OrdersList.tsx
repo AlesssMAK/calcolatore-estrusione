@@ -69,6 +69,7 @@ import {
 } from '../utils/blocks';
 import MoveToBlockModal, { type BlockParams } from './MoveToBlockModal';
 import OrganizeDialog from './OrganizeDialog';
+import type { Layout } from './LayoutEditor';
 import {
   differsFromNatural,
   resolveSequence,
@@ -281,8 +282,12 @@ interface Props {
    *  time anew). */
   revealOrder?: { ids: string[]; n: number } | null;
   /** 🔀 «Ordine Coda» in the header: save a custom production order of the
-   *  sizes (and recompute). None: no button (a read-only calc). */
-  onApplyQueue?: (seq: SeqStep[]) => void;
+   *  sizes (and recompute). None: no button (a read-only calc). `made`: the
+   *  orders made in «Organizza» meanwhile (then shown in the form). */
+  onApplyQueue?: (seq: SeqStep[], made?: string[]) => void;
+  /** «Organizza › Disposizione» applied — `made`: the orders made there
+   *  (computed with them, then shown in the form). */
+  onLayoutApplied?: (made: string[]) => void;
 }
 
 /** A product picked / typed for an order: a catalog one carries its parameters. */
@@ -304,6 +309,7 @@ function OrdersList({
   openResultFor,
   revealOrder,
   onApplyQueue,
+  onLayoutApplied,
 }: Props) {
   'use no memo';
   // Orders the user manually expanded from their collapsed summary.
@@ -328,7 +334,7 @@ function OrdersList({
   // A tracked calc: the order's buttons are bare icons, by its number.
   const textMode = useContext(TextModeContext);
 
-  const { fields, append, insert, remove, move } = useFieldArray({
+  const { fields, append, insert, remove, move, replace } = useFieldArray({
     control,
     name: 'orders',
   });
@@ -876,18 +882,40 @@ function OrdersList({
   // «Organizza › Disposizione» «+»: the new order is made in its own card,
   // shown in the dialog (`organizeNew`) — folded here meanwhile, its fields
   // once at a time. Back in the list it's marked (`organizeMade`), in a
-  // fresh dialog (`organizeRev`: the form as it now is).
+  // fresh dialog (`organizeRev`: the form as it now is). The orders as they
+  // were before (`organizeBase`) come back when it's closed without
+  // «Applica»; with it, the calc is computed with the new ones.
   const [organizeNew, setOrganizeNew] = useState<NewInBlock | null>(null);
-  const [organizeMade, setOrganizeMade] = useState<string | null>(null);
+  const [organizeMade, setOrganizeMade] = useState<string[]>([]);
+  const [organizeBase, setOrganizeBase] = useState<
+    FormValues['orders'] | null
+  >(null);
   const [organizeRev, setOrganizeRev] = useState(0);
   const openOrganize = () => {
     setOrganizeNew(null);
-    setOrganizeMade(null);
+    setOrganizeMade([]);
+    setOrganizeBase(null);
     setOrganizeOpen(true);
+  };
+  const closeOrganize = () => {
+    setOrganizeNew(null);
+    setOrganizeMade([]);
+    setOrganizeBase(null);
+    setOrganizeOpen(false);
+  };
+  const discardOrganize = () => {
+    if (organizeBase) replace(organizeBase);
+    closeOrganize();
+  };
+  const addInOrganize = (block: number, layout: Layout | null) => {
+    // (a copy: setValue writes into the very order objects the form holds)
+    if (!organizeBase) setOrganizeBase(structuredClone(getValues('orders')));
+    if (layout) applyLayout(...layout);
+    setOrganizeNew(addToBlock(block) ?? null);
   };
   const backToOrganize = (made: string | null) => {
     setOrganizeNew(null);
-    setOrganizeMade(made);
+    if (made) setOrganizeMade((m) => [...m, made]);
     setOrganizeRev((r) => r + 1);
   };
 
@@ -1363,20 +1391,25 @@ function OrdersList({
           key={organizeRev}
           mode={mode}
           queueSet={queueSet}
-          onClose={() => {
-            setOrganizeNew(null);
-            setOrganizeOpen(false);
+          onClose={discardOrganize}
+          onApplyLayout={(layout) => {
+            if (layout) applyLayout(...layout);
+            closeOrganize();
+            onLayoutApplied?.(organizeMade);
           }}
-          onApplyLayout={applyLayout}
-          onAddOrder={(block) => setOrganizeNew(addToBlock(block) ?? null)}
+          onAddOrder={addInOrganize}
           newOrder={newOrderCard}
           onNewDone={() => backToOrganize(organizeNew?.id ?? null)}
           onNewCancel={() => {
             organizeNew?.undo();
             backToOrganize(null);
           }}
-          made={organizeMade ?? undefined}
-          onApplyQueue={onApplyQueue}
+          made={organizeMade}
+          pending={!!organizeBase}
+          onApplyQueue={(seq) => {
+            closeOrganize();
+            onApplyQueue(seq, organizeMade);
+          }}
         />
       )}
 

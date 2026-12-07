@@ -2,6 +2,8 @@
 // of the queue: not producing and not in a pause between orders / sizes (those
 // are part of the process) — nights, weekends, warm-up / shutdown.
 
+import type { ScheduleResult, ScheduledOrder } from '../types';
+
 export interface Span {
   start: Date;
   end: Date;
@@ -28,4 +30,35 @@ export function lineStops(busy: Span[], from: Date, to: Date): Span[] {
     cursor = Math.max(cursor, b.end.getTime());
   }
   return out;
+}
+
+const span = (a: Date | string, b: Date | string): Span => ({
+  start: new Date(a),
+  end: new Date(b),
+});
+
+/** What the orders kept the line busy with, as their result tells it: their
+ *  windows (or start–end, made in one go) and the pauses after them / between
+ *  their sizes. (A pause on working time over a night hides it: the result
+ *  doesn't say where in it the line stood.) */
+export function busyOf(rows: ScheduledOrder[]): Span[] {
+  return rows.flatMap(r => [
+    ...(r.segments?.length
+      ? r.segments.map(s => span(s.start, s.end))
+      : [span(r.start, r.end)]),
+    ...(r.gapStart && r.gapEnd ? [span(r.gapStart, r.gapEnd)] : []),
+    ...(r.sizeDetails ?? []).flatMap(sd =>
+      sd.gapStart && sd.gapEnd ? [span(sd.gapStart, sd.gapEnd)] : []
+    ),
+  ]);
+}
+
+/** The result's stops — told by the schedule, or (a result from before it did,
+ *  a calc all done) read off its orders. */
+export function resultStops(
+  r: Pick<ScheduleResult, 'rows' | 'startAt' | 'endAt' | 'stops'>
+): Span[] {
+  return (
+    r.stops ?? lineStops(busyOf(r.rows), new Date(r.startAt), new Date(r.endAt))
+  );
 }

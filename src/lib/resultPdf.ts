@@ -18,6 +18,7 @@ import {
   type SplitPart,
 } from '../utils/splitParts';
 import { calculateTotalProfiles, orderSizeList } from '../utils/calculator';
+import { resultStops } from '../utils/lineStops';
 import { pauseColorHex } from './pauseReasons';
 
 // A translate function (react-i18next's `t`), narrowed to what we use here.
@@ -210,7 +211,7 @@ export async function buildResultPdfBlob(
     const p = formatDayParts(d, lang, true);
     return `${p.day} ${p.date} ${p.time}`;
   };
-  const stops = result.stops ?? [];
+  const stops = resultStops(result);
   const stopLines = stops.slice(0, STOPS_SHOWN).map(
     (st) =>
       `${t('results.lineStops.stops')} ${stopAt(st.start)} – ${t('results.lineStops.resumes').toLowerCase()} ${stopAt(st.end)}`,

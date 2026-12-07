@@ -306,7 +306,8 @@ function CalculatorApp() {
     const rows = [...completed, ...r.rows];
     // Every order done: its summary is what the calc took.
     const done = r.rows.length === 0 ? completedTotals(completed) : null;
-    return done ? { ...r, rows, ...done } : { ...r, rows };
+    // (its stops then read off the orders: `r` had none of them)
+    return done ? { ...r, rows, ...done, stops: undefined } : { ...r, rows };
   };
 
   const scrollToTop = () => {
@@ -1488,6 +1489,7 @@ function CalculatorApp() {
             }}
             openResultFor={openResultFor}
             revealOrder={revealOrder}
+            onRevealOrders={openOrdersInForm}
           />
         </TrackedResultContext.Provider>
         </ScheduleResultContext.Provider>
