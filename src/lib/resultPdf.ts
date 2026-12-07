@@ -11,7 +11,12 @@ import {
   formatLength,
   formatShortDateTime,
 } from '../utils/format';
-import { splitParts } from '../utils/splitParts';
+import {
+  sizeParts,
+  splitParts,
+  stopsBetweenSizes,
+  type SplitPart,
+} from '../utils/splitParts';
 import { durationParts } from '../utils/durationParts';
 import { calculateTotalProfiles, orderSizeList } from '../utils/calculator';
 import { pauseColorHex } from './pauseReasons';
@@ -82,6 +87,9 @@ interface Sub {
   header: string;
   right: string;
   rows: [string, string][];
+  /** A stop falls inside this size: its parts. */
+  segTitle?: string;
+  parts?: Part[];
 }
 interface Part {
   left: string;
@@ -314,6 +322,40 @@ export async function buildResultPdfBlob(
       hex: pauseColorHex(reason?.color ?? 'grey'),
     };
   };
+  // Each part of something split over stops: when it starts / stops, what it
+  // makes, what's still to make.
+  const unitLower = (
+    isProfiles ? t('results.col.profiles') : t('results.col.sheets')
+  ).toLowerCase();
+  const qty = (m: number, n?: number) =>
+    `${formatLength(m)} m` + (n != null ? ` · ${n} ${unitLower}` : '');
+  const when = (d: Date) => {
+    const p = formatDayParts(d, lang, true);
+    return `${p.day} ${p.date} ${p.time}`;
+  };
+  const partsOf = (split: SplitPart[]): Part[] =>
+    split.map((p, k) => {
+      const first = k === 0;
+      const last = k === split.length - 1;
+      const sizes =
+        p.sizes && p.sizes.length > 0
+          ? ` (${p.sizes.map((x) => `${x.pieces} × ${x.length}`).join(', ')})`
+          : '';
+      return {
+        left: t('results.part', { n: k + 1 }),
+        right: dur(p.minutes),
+        // "Riparte lun 14.12 10:00 – Fine lun 14.12 21:40" (no arrow: not in
+        // the PDF font)
+        dates:
+          `${t(first ? 'results.split.start' : 'results.split.resumes')} ${when(p.start)} – ` +
+          `${t(last ? 'results.split.end' : 'results.split.stops')} ${when(p.end)}`,
+        qty: first
+          ? `${t('results.split.made')}: ${qty(p.metersM, p.pieces)}${sizes}`
+          : `${t('results.split.left')}: ${qty(p.leftM, p.leftPieces)}` +
+            (last ? sizes : ` · ${t('results.split.made')}: ${qty(p.metersM, p.pieces)}${sizes}`),
+      };
+    });
+
   const now = Date.now();
   const cards: CardModel[] = result.rows.flatMap((row, idx): CardModel[] => {
     const done = isRowDone(row);
@@ -368,39 +410,14 @@ export async function buildResultPdfBlob(
 
     if (row.gapAfterMin > 0) model.pause = pauseOf(row);
 
-    const split = splitParts(row, mode);
+    // Split over stops: an order of one size in its card; of several, in the
+    // size the stop falls in (or a line on the size it falls after).
+    const split = multiSize ? null : splitParts(row, mode);
     if (split) {
       model.segTitle = t('results.splitParts', { n: split.length });
-      const unitLower = (
-        isProfiles ? t('results.col.profiles') : t('results.col.sheets')
-      ).toLowerCase();
-      const qty = (m: number, n?: number) =>
-        `${formatLength(m)} m` + (n != null ? ` · ${n} ${unitLower}` : '');
-      const when = (d: Date) => {
-        const p = formatDayParts(d, lang, true);
-        return `${p.day} ${p.date} ${p.time}`;
-      };
-      model.parts = split.map((p, k) => {
-        const first = k === 0;
-        const last = k === split.length - 1;
-        const sizes =
-          p.sizes && p.sizes.length > 0
-            ? ` (${p.sizes.map(x => `${x.pieces} × ${x.length}`).join(', ')})`
-            : '';
-        return {
-          left: t('results.part', { n: k + 1 }),
-          right: dur(p.minutes),
-          // "Riparte lun 14.12 10:00 → Fine lun 14.12 21:40"
-          dates:
-            `${t(first ? 'results.split.start' : 'results.split.resumes')} ${when(p.start)} → ` +
-            `${t(last ? 'results.split.end' : 'results.split.stops')} ${when(p.end)}`,
-          qty: first
-            ? `${t('results.split.made')}: ${qty(p.metersM, p.pieces)}${sizes}`
-            : `${t('results.split.left')}: ${qty(p.leftM, p.leftPieces)}` +
-              (last ? sizes : ` · ${t('results.split.made')}: ${qty(p.metersM, p.pieces)}${sizes}`),
-        };
-      });
+      model.parts = partsOf(split);
     }
+    const stopsAfter = stopsBetweenSizes(row);
 
     if (row.sizeDetails && multiSize) {
       model.sizes = row.sizeDetails.flatMap((sd, sIdx) => {
@@ -439,11 +456,25 @@ export async function buildResultPdfBlob(
             }`,
           ]);
         }
+        // The order stopping right after it, before its next size.
+        const stop = stopsAfter.get(sIdx);
+        if (stop) {
+          sRows.push([
+            t('results.split.idle', {
+              time: dur((stop.end.getTime() - stop.start.getTime()) / 60_000),
+            }),
+            `${when(stop.start)} – ${when(stop.end)}`,
+          ]);
+        }
+        const own = sizeParts(row, sIdx, mode);
         return [
           {
             header: `» #${idx + 1}.${sIdx + 1}`,
             right: dur(sd.remainingMinutes),
             rows: sRows,
+            ...(own
+              ? { segTitle: t('results.splitParts', { n: own.length }), parts: partsOf(own) }
+              : {}),
           },
         ];
       });
@@ -476,6 +507,12 @@ export async function buildResultPdfBlob(
   const labelW = 32;
   const doneTxt = t('results.completed');
 
+  // The box of the parts: a title, then 13 mm a part.
+  const partsBoxH = (n: number) => 6 + n * 13 + 1;
+  // A size sub-card: header + rows + pad (+ its parts box).
+  const subH = (s: Sub) =>
+    5.5 + s.rows.length * ROW_SM + 2 + (s.parts ? partsBoxH(s.parts.length) + 1.5 : 0);
+
   const cardHeight = (m: CardModel): number => {
     let h = PAD * 2 + HEADER_H;
     h += m.rows.length * ROW_H;
@@ -484,11 +521,35 @@ export async function buildResultPdfBlob(
       h += m.parts.length * 13;
     }
     if (m.sizes) {
-      for (const s of m.sizes) {
-        h += 2 + 5.5 + s.rows.length * ROW_SM + 4; // gap + header + rows + pad
-      }
+      for (const s of m.sizes) h += 2 + subH(s) + 2; // gap + card + pad
     }
     return h;
+  };
+
+  const drawParts = (boxX: number, boxW: number, top: number, title: string, parts: Part[]) => {
+    setFill(AMBER_BG);
+    setDraw(AMBER_BORDER);
+    doc.roundedRect(boxX, top, boxW, partsBoxH(parts.length), 1.5, 1.5, 'FD');
+    let py = top + 4.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    setText(AMBER_INK);
+    doc.text(title, boxX + 2.5, py);
+    py += 3;
+    parts.forEach((p) => {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      setText(AMBER_INK);
+      doc.text(p.left, boxX + 3, py + 3);
+      doc.setFont('helvetica', 'normal');
+      setText(SOFT);
+      doc.text(p.right, boxX + boxW - 3, py + 3, { align: 'right' });
+      doc.text(fit(p.dates, boxW - 6), boxX + 3, py + 6.6);
+      doc.setFont('helvetica', 'bold');
+      setText(INK);
+      doc.text(fit(p.qty, boxW - 6), boxX + 3, py + 10);
+      py += 13;
+    });
   };
 
   const drawCard = (m: CardModel) => {
@@ -544,33 +605,8 @@ export async function buildResultPdfBlob(
 
     // Segments box.
     if (m.parts && m.segTitle) {
-      const boxX = x + PAD;
-      const boxW = contentW - PAD * 2;
-      const boxH = 6 + m.parts.length * 13 - 1;
-      setFill(AMBER_BG);
-      setDraw(AMBER_BORDER);
-      doc.roundedRect(boxX, cy, boxW, boxH, 1.5, 1.5, 'FD');
-      let py = cy + 4.5;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      setText(AMBER_INK);
-      doc.text(m.segTitle, boxX + 2.5, py);
-      py += 3;
-      m.parts.forEach((p) => {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.5);
-        setText(AMBER_INK);
-        doc.text(p.left, boxX + 3, py + 3);
-        doc.setFont('helvetica', 'normal');
-        setText(SOFT);
-        doc.text(p.right, boxX + boxW - 3, py + 3, { align: 'right' });
-        doc.text(p.dates, boxX + 3, py + 6.6);
-        doc.setFont('helvetica', 'bold');
-        setText(INK);
-        doc.text(fit(p.qty, boxW - 6), boxX + 3, py + 10);
-        py += 13;
-      });
-      cy += boxH + 1;
+      drawParts(x + PAD, contentW - PAD * 2, cy, m.segTitle, m.parts);
+      cy += partsBoxH(m.parts.length) + 1;
     }
 
     // Size sub-cards.
@@ -579,7 +615,7 @@ export async function buildResultPdfBlob(
         cy += 2;
         const boxX = x + PAD;
         const boxW = contentW - PAD * 2;
-        const boxH = 5.5 + s.rows.length * ROW_SM + 2;
+        const boxH = subH(s);
         setFill(SIZE_BG);
         setDraw([246, 200, 208]);
         doc.roundedRect(boxX, cy, boxW, boxH, 1.5, 1.5, 'FD');
@@ -599,6 +635,9 @@ export async function buildResultPdfBlob(
           setText(INK);
           doc.text(fit(value, boxW - 6 - labelW), boxX + 3 + labelW, sy);
           sy += ROW_SM;
+        }
+        if (s.parts && s.segTitle) {
+          drawParts(boxX + 2, boxW - 4, sy - 2, s.segTitle, s.parts);
         }
         cy += boxH;
       }

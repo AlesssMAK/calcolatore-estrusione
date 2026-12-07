@@ -1,25 +1,23 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CalculatorMode, ScheduledOrder } from '../types';
+import type { CalculatorMode } from '../types';
 import { formatDayParts, formatDuration, formatLength } from '../utils/format';
-import { splitParts, type PartSize } from '../utils/splitParts';
+import type { PartSize, SplitPart } from '../utils/splitParts';
 
 /**
- * An order the schedule splits (a weekend, a night off, a stop…): each part
- * when it starts — or restarts — and stops, what it makes (each size's share
- * when it has several), and from the second part on what's still to make and
- * when it's all done.
+ * An order — or one of its sizes — the schedule splits (a weekend, a night
+ * off, a stop…): each part when it starts — or restarts — and stops, what it
+ * makes (each size's share when it has several), and from the second part on
+ * what's still to make and when it's all done.
  */
 export default function SplitPartsBlock({
-  row,
+  parts,
   mode,
 }: {
-  row: ScheduledOrder;
+  parts: SplitPart[];
   mode: CalculatorMode;
 }) {
   const { t, i18n } = useTranslation();
-  const parts = splitParts(row, mode);
-  if (!parts) return null;
   const lang = i18n.resolvedLanguage ?? 'it';
   const units = {
     day: t('units.day'),
@@ -116,6 +114,32 @@ export default function SplitPartsBlock({
           );
         })}
       </ol>
+    </div>
+  );
+}
+
+/** A multi-size order stopping between two of its sizes: for how long, when
+ *  it stops and starts again. */
+export function StopBetweenSizes({ start, end }: { start: Date; end: Date }) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.resolvedLanguage ?? 'it';
+  const when = (d: Date) => {
+    const p = formatDayParts(d, lang, true);
+    return `${p.day} ${p.date} ${p.time}`;
+  };
+  const time = formatDuration((end.getTime() - start.getTime()) / 60_000, {
+    day: t('units.day'),
+    hour: t('units.hour'),
+    minute: t('units.minute'),
+  });
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-md border border-dashed border-amber-300 bg-amber-50/60 px-2 py-1 text-xs tabular-nums">
+      <span className="font-semibold text-amber-700">
+        ⏸ {t('results.split.idle', { time })}
+      </span>
+      <span className="text-ink-soft">
+        {when(start)} → {when(end)}
+      </span>
     </div>
   );
 }
