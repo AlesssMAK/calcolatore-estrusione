@@ -192,7 +192,14 @@
     "pausePassed": "Date already passed: the line gets here later, production goes on without a stop.",
     "sizePause": "Stop after the size",
     "sizePauseOn": "Stop after this size",
-    "sizePauseOff": "Remove the stop after this size"
+    "sizePauseOff": "Remove the stop after this size",
+    "split": {
+      "title": "In {{n}} parts:",
+      "first": "{{qty}} until {{when}}",
+      "middle": "{{qty}} {{from}} – {{to}}",
+      "last": "{{qty}} from {{when}}",
+      "when": "{{day}} {{date}} {{time}}"
+    }
   },
   "actions": {
     "calculate": "Calculate",
@@ -293,6 +300,16 @@
     },
     "splitParts": "Split into {{n}} parts",
     "part": "Part {{n}}",
+    "split": {
+      "start": "Start",
+      "stops": "Stops",
+      "made": "This part",
+      "resumes": "Restarts",
+      "left": "Still to make",
+      "end": "End",
+      "idle": "Stopped {{time}}",
+      "when": "{{day}} {{date}} at {{time}}"
+    },
     "timePerItem": {
       "sheets": "Time per Sheet",
       "profiles": "Time per Profile"

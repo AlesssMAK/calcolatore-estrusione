@@ -28,7 +28,10 @@ import type { CalcDiff, CalcVersion } from './utils/calcDiff';
 import { settleDiffs, type DiffSide } from './utils/calcMerge';
 import { revealJump } from './utils/tapToJump';
 import { completedTotals } from './utils/completedTotals';
-import { TrackedResultContext } from './contexts/trackedResult';
+import {
+  ScheduleResultContext,
+  TrackedResultContext,
+} from './contexts/trackedResult';
 import ErrorBoundary from './components/ErrorBoundary';
 import TailRoom from './components/TailRoom';
 import ActiveOrderModal, {
@@ -1426,6 +1429,7 @@ function CalculatorApp() {
 
         {/* A tracked calc (Salvati / Produzione): the form shows when each
             size and order ends, from the result on screen. */}
+        <ScheduleResultContext.Provider value={result}>
         <TrackedResultContext.Provider value={fromSaved ? result : null}>
           <CalculatorForm
             key={`${formKey}:${mode}`}
@@ -1486,6 +1490,7 @@ function CalculatorApp() {
             revealOrder={revealOrder}
           />
         </TrackedResultContext.Provider>
+        </ScheduleResultContext.Provider>
 
         {result && (
           <div id="results" className="mt-5 sm:mt-6">

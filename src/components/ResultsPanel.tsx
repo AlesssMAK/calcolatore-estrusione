@@ -22,6 +22,7 @@ import MarqueeText from './MarqueeText';
 import { isJumpTap, notePress } from '../utils/tapToJump';
 import { blockSpans, sizeGroupEnds, type SpanTotal } from '../utils/spanTotals';
 import PauseStrip from './PauseStrip';
+import SplitPartsBlock from './SplitPartsBlock';
 import { productionRanks, rankKey } from '../utils/productionRank';
 import PauseNowNote from './PauseNowNote';
 import UnitsTimeline from './UnitsTimeline';
@@ -30,6 +31,7 @@ import {
   formatDateTime,
   formatShortDateTime,
   formatDuration,
+  formatLength,
 } from '../utils/format';
 
 // An order counts as "done" (✓ Completato) either when it was split off as
@@ -250,9 +252,6 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
     ) : null;
   };
 
-  const formatLength = (m: number) =>
-    m >= 100 ? m.toFixed(0) : m.toFixed(2).replace(/\.?0+$/, '');
-
   // A size group's / a block's line at its end: what's left of it, and when
   // it ends (none once it's done).
   const spanLine = (label: string, total: SpanTotal) =>
@@ -434,48 +433,7 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
           </dd>
         </dl>
 
-        {row.segments && row.segments.length > 1 && (
-          <div className="mt-2 rounded-md border border-amber-200 bg-amber-50/50 p-2 text-xs">
-            <div className="mb-1 font-semibold text-amber-700">
-              {t('results.splitParts', { n: row.segments.length })}
-            </div>
-            <ol className="space-y-1">
-              {row.segments.map((seg, sIdx) => (
-                <li
-                  key={sIdx}
-                  className="rounded border border-amber-100 bg-white/70 p-1.5 tabular-nums"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-amber-700">
-                      {t('results.part', { n: sIdx + 1 })}
-                    </span>
-                    <span className="text-ink-soft">
-                      {formatDuration(seg.minutes, units)}
-                    </span>
-                  </div>
-                  <div className="text-ink-soft">
-                    {formatShortDateTime(seg.start, lang)} –{' '}
-                    {formatShortDateTime(seg.end, lang)}
-                  </div>
-                  <div>
-                    <span className="font-medium text-ink">
-                      {formatLength(seg.metersM)} m
-                    </span>
-                    {seg.pieces !== undefined && (
-                      <span className="text-ink-soft">
-                        {' · '}
-                        {seg.pieces}{' '}
-                        {isProfiles
-                          ? t('results.col.profiles').toLowerCase()
-                          : t('results.col.sheets').toLowerCase()}
-                      </span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
+        <SplitPartsBlock row={row} mode={mode} />
 
         {row.sizeDetails && row.sizeDetails.length > 1 && (
           <ul className="mt-2 space-y-1.5">

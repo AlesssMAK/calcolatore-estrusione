@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calculateSchedule } from './calculator';
-import { rowForOrder, sizeTiming } from './formTiming';
-import type { GlobalSettings, Order } from '../types';
+import { rowForOrder, sizeSplitFor, sizeTiming, totalSplitFor } from './formTiming';
+import type { GlobalSettings, Order, ScheduledOrder } from '../types';
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m); // Oct 2026
 // 24/7 from Tuesday 10:00 at 1 m/min: 60 × 1000 mm (60 min), 30 × 2000 mm (60 min).
@@ -37,5 +37,47 @@ describe('when a form size ends', () => {
   it('has nothing for a size changed since the last Calcola', () => {
     expect(sizeTiming(row, { uid: 'b', length: 2500 }, 1)).toBeUndefined();
     expect(sizeTiming(row, { length: 1500 }, 0)).toBeUndefined();
+  });
+});
+
+describe('a form size the schedule splits', () => {
+  const t0 = new Date(2026, 11, 12, 1, 0);
+  const tm = (min: number) => new Date(t0.getTime() + min * 60_000);
+  const seg = (from: number, to: number) => ({
+    start: tm(from),
+    end: tm(to),
+    minutes: to - from,
+    metersM: to - from,
+  });
+  // 100 × 2 m: 120 min before the weekend, 80 after.
+  const split = {
+    order: { id: 's', sizes: [{ sheets: 100, length: 2000, uid: 'u' }] },
+    productionMinutes: 200,
+    remainingMinutes: 200,
+    start: tm(0),
+    end: tm(2960),
+    segments: [seg(0, 120), seg(2880, 2960)],
+  } as unknown as ScheduledOrder;
+
+  it('its parts, while count and length are the ones calculated', () => {
+    expect(
+      sizeSplitFor(split, { uid: 'u', sheets: 100, length: 2000 }, 0, 'sheets')?.map(p => p.pieces)
+    ).toEqual([60, 40]);
+    expect(sizeSplitFor(split, { uid: 'u', sheets: 120, length: 2000 }, 0, 'sheets')).toBeNull();
+    expect(sizeSplitFor(split, { uid: 'u', sheets: 100, length: 2500 }, 0, 'sheets')).toBeNull();
+  });
+
+  it('none for a size made in one go', () => {
+    expect(sizeSplitFor(row, { uid: 'b', sheets: 30, length: 2000 }, 1, 'sheets')).toBeNull();
+  });
+
+  it('an order by total meters, while its meters are the same', () => {
+    const byMeters = {
+      ...split,
+      order: { id: 's', useTotalLength: true, totalLengthM: 200 },
+    } as unknown as ScheduledOrder;
+    expect(totalSplitFor(byMeters, 200, 'sheets')?.map(p => p.metersM)).toEqual([120, 80]);
+    expect(totalSplitFor(byMeters, 250, 'sheets')).toBeNull();
+    expect(sizeSplitFor(byMeters, { sheets: 1, length: 1 }, 0, 'sheets')).toBeNull();
   });
 });

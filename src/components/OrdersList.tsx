@@ -139,14 +139,26 @@ import {
 } from '../utils/productChange';
 import { CollapsibleSchema } from './piramide/PiramideSchemaView';
 import type { OcrRow } from '../lib/ocr';
-import { useTrackedResult } from '../contexts/trackedResult';
-import { rowForOrder, sizeTiming } from '../utils/formTiming';
+import { useScheduleResult, useTrackedResult } from '../contexts/trackedResult';
+import {
+  rowForOrder,
+  sizeSplitFor,
+  sizeTiming,
+  totalSplitFor,
+} from '../utils/formTiming';
+import type { SizePart } from '../utils/splitParts';
 import {
   effectiveValue,
   followersToReset,
   type InheritedKey,
 } from '../utils/inherit';
-import { formatDateParts, formatDuration, formatShortDateTime } from '../utils/format';
+import {
+  formatDateParts,
+  formatDayParts,
+  formatDuration,
+  formatLength,
+  formatShortDateTime,
+} from '../utils/format';
 
 // Size-row inputs sit next to the +/−/✓ action buttons. Fixed height so they
 // line up with the buttons — 36px on sm+ (= button height), a smaller 32px on
@@ -1746,6 +1758,7 @@ function OrderFields({
                 setValueAs: numericSetValueAs,
               })}
             />
+            <TotalSplitNote idx={idx} mode={mode} t={t} />
           </div>
           {/* Advanced section sits above the (nonexistent) scanner here too,
               matching the sizes layout order. */}
@@ -2966,6 +2979,93 @@ function RateButton({
       {icon}
     </button>
   );
+}
+
+// After «Calcola»: a size the schedule splits (a weekend, a night off, a
+// stop…) — how much in each part, when it stops and restarts. Short: the
+// results tell it all.
+function SplitNote({
+  parts,
+  t,
+  className = '',
+}: {
+  parts: SizePart[];
+  t: TFunction;
+  className?: string;
+}) {
+  const { i18n } = useTranslation();
+  const lang = i18n.resolvedLanguage ?? 'it';
+  const when = (d: Date) => t('orders.split.when', formatDayParts(d, lang, true));
+  const qty = (p: SizePart) =>
+    p.pieces !== undefined ? String(p.pieces) : `${formatLength(p.metersM)} m`;
+  const last = parts.length - 1;
+  const texts = parts.map((p, k) =>
+      k === 0
+        ? t('orders.split.first', { qty: qty(p), when: when(p.end) })
+        : k === last
+          ? t('orders.split.last', { qty: qty(p), when: when(p.start) })
+          : t('orders.split.middle', {
+              qty: qty(p),
+              from: when(p.start),
+              to: when(p.end),
+            }),
+  );
+  return (
+    // A part wraps whole, never inside its date.
+    <p
+      className={`mt-1 text-[11px] font-medium text-amber-700 tabular-nums sm:text-xs ${className}`}
+    >
+      <span className="whitespace-nowrap">
+        ⏸ {t('orders.split.title', { n: parts.length })}
+      </span>{' '}
+      {texts.map((x, k) => (
+        <Fragment key={k}>
+          {k > 0 && ' · '}
+          <span className="whitespace-nowrap">{x}</span>
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
+function SizeSplitNote({
+  orderIdx,
+  sizeIdx,
+  mode,
+  t,
+  className,
+}: {
+  orderIdx: number;
+  sizeIdx: number;
+  mode: CalculatorMode;
+  t: TFunction;
+  className?: string;
+}) {
+  'use no memo';
+  const result = useScheduleResult();
+  const { control } = useFormContext<FormValues>();
+  const orderId = useWatch({ control, name: `orders.${orderIdx}.id` });
+  const size = useWatch({ control, name: `orders.${orderIdx}.sizes.${sizeIdx}` });
+  const parts = sizeSplitFor(rowForOrder(result, orderId), size, sizeIdx, mode);
+  return parts ? <SplitNote parts={parts} t={t} className={className} /> : null;
+}
+
+function TotalSplitNote({
+  idx,
+  mode,
+  t,
+}: {
+  idx: number;
+  mode: CalculatorMode;
+  t: TFunction;
+}) {
+  'use no memo';
+  const result = useScheduleResult();
+  const { control } = useFormContext<FormValues>();
+  const orderId = useWatch({ control, name: `orders.${idx}.id` });
+  const meters = useWatch({ control, name: `orders.${idx}.totalLengthM` });
+  const parts = totalSplitFor(rowForOrder(result, orderId), meters, mode);
+  return parts ? <SplitNote parts={parts} t={t} /> : null;
 }
 
 // Tracked calc (Salvati / Produzione): when this size will be finished — small,
@@ -4699,6 +4799,13 @@ function SizesFieldArray({
               )}
                       </div>
                     </div>
+                    <SizeSplitNote
+                      orderIdx={orderIdx}
+                      sizeIdx={sIdx}
+                      mode={mode}
+                      t={t}
+                      className={canReorder && !textMode ? 'pl-7' : ''}
+                    />
                     {sizeAdvanced && (
                       // In line with the fields (past the drag handle); a
                       // tracked calc: at the left edge.

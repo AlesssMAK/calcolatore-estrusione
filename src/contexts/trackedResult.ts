@@ -8,3 +8,10 @@ export const TrackedResultContext = createContext<ScheduleResult | null>(null);
 
 export const useTrackedResult = (): ScheduleResult | null =>
   useContext(TrackedResultContext);
+
+/** The result on screen, after «Calcola» or opened (tracked or not) — the form
+ *  tells which of its sizes the schedule splits. */
+export const ScheduleResultContext = createContext<ScheduleResult | null>(null);
+
+export const useScheduleResult = (): ScheduleResult | null =>
+  useContext(ScheduleResultContext);
