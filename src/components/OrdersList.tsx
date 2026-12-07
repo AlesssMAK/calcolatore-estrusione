@@ -65,6 +65,7 @@ import {
   NO_PAUSE,
   placedCount,
   samePause,
+  type PauseFields,
   type Rearrangement,
 } from '../utils/blocks';
 import MoveToBlockModal, { type BlockParams } from './MoveToBlockModal';
@@ -535,9 +536,13 @@ function OrdersList({
     layout: number[][],
     freeOrder: number[],
     moved: Map<number, BlockParams>,
+    added: FormValues['orders'],
+    bounds: (PauseFields | null)[],
   ) => {
+    // The orders made in «Organizza» first (at the end), then where they go.
+    if (added.length > 0) append(added, { shouldFocus: false });
     const before = getValues('orders');
-    const r = layoutBlocks(before, layout, freeOrder, gapMode);
+    const r = layoutBlocks(before, layout, freeOrder, gapMode, bounds);
     if (!r) return;
     applyArrangement(
       r,

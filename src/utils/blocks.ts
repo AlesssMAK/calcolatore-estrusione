@@ -220,16 +220,18 @@ export function blockLists(orders: BlockOrder[], gapMode?: GapMode): number[][] 
  * them. The pauses stay on the boundaries (by position); a block left empty
  * disappears with its closing pause. Null when it isn't every order once.
  * (The same places can still be a change: a new order into the block right
- * above it.)
+ * above it.) `bounds`: the pause after each block by position, when blocks
+ * were added (a new product's) — else the boundaries as they were.
  */
 export function layoutBlocks(
   orders: (BlockOrder & Pick<Order, 'unplaced'>)[],
   blocks: number[][],
   free: number[],
   gapMode?: GapMode,
+  bounds?: (PauseFields | null)[],
 ): Rearrangement | null {
   const placed = placedCount(orders) || orders.length;
-  const { boundary } = split(orders.slice(0, placed), gapMode);
+  const boundary = bounds ?? split(orders.slice(0, placed), gapMode).boundary;
   const all = [...blocks.flat(), ...free];
   if (
     blocks.length !== boundary.length ||
@@ -257,16 +259,19 @@ export function layoutBlocks(
  * above it, else below — or, in a block holding only newcomers, of the block's
  * first order as it was. `blocks`: each block by what it was (`home`, its
  * index before) with its orders now; a new order still waiting is in none.
+ * `made`: orders made meanwhile (past the list), by the block they were made
+ * in — theirs, as its own orders (a block made then: a home of its own).
  */
 export function layoutMoves<P>(
   orders: (BlockOrder & Pick<Order, 'unplaced'>)[],
   blocks: { home: number; items: number[] }[],
   paramsOf: (i: number) => P,
   gapMode?: GapMode,
+  made?: ReadonlyMap<number, number>,
 ): Map<number, P> {
   const placed = placedCount(orders) || orders.length;
   const was = split(orders.slice(0, placed), gapMode).blocks;
-  const homeOf = new Map<number, number>();
+  const homeOf = new Map<number, number>(made);
   was.forEach((list, k) => list.forEach((i) => homeOf.set(i, k)));
   const out = new Map<number, P>();
   for (const { home, items } of blocks) {

@@ -215,6 +215,14 @@ describe('layoutBlocks («Organizza › Disposizione»)', () => {
     expect(layoutBlocks(list(), [[0, 1], [2, 2], [3, 4]], [])).toBeNull();
     expect(layoutBlocks(list(), [[0, 1, 2], [3, 4]], [])).toBeNull();
   });
+
+  it('orders made meanwhile, a block of a new product with its stop (bounds given)', () => {
+    const o: Order[] = [...list(), { id: 'N1' }, { id: 'N2' }];
+    // N1 at the end of A; N2 a new block after A: ⏸pulizia before it, A's ⏸cambio after it
+    const r = layoutBlocks(o, [[0, 1, 5], [6], [2], [3, 4]], [], undefined, [pulizia, cambio, pulizia, null])!;
+    expect(ids(o, r.order)).toEqual(['A1', 'A2', 'N1', 'N2', 'B1', 'C1', 'C2']);
+    expect(r.pauses).toEqual([null, null, pulizia, cambio, pulizia, null, null]);
+  });
 });
 
 describe('layoutMoves (what a moved order takes over)', () => {
@@ -244,6 +252,26 @@ describe('layoutMoves (what a moved order takes over)', () => {
       (i) => o[i].id,
     );
     expect([...moves]).toEqual([[0, 'C2']]);
+  });
+
+  it('orders made meanwhile are at home in the block they were made in', () => {
+    const p = [...o, { id: 'N1' }, { id: 'N2' }] as Order[];
+    const made = new Map([[5, 0], [6, -1]]);
+    // N1 made in A stays; N2 made in a new block (-1); B1 dragged into it
+    const moves = layoutMoves(
+      o,
+      [
+        { home: 0, items: [0, 1, 5] },
+        { home: -1, items: [6, 2] },
+        { home: 2, items: [3, 4] },
+      ],
+      (i) => p[i].id,
+      undefined,
+      made,
+    );
+    expect([...moves]).toEqual([[2, 'N2']]);
+    // N1 into C: it takes C's
+    expect([...layoutMoves(o, [{ home: 0, items: [0, 1] }, { home: 1, items: [2] }, { home: 2, items: [3, 5, 4] }], (i) => p[i].id, undefined, made)]).toEqual([[5, 'C1']]);
   });
 });
 
