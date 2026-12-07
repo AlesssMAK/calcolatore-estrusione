@@ -23,6 +23,7 @@ import { isJumpTap, notePress } from '../utils/tapToJump';
 import { blockSpans, sizeGroupEnds, type SpanTotal } from '../utils/spanTotals';
 import PauseStrip from './PauseStrip';
 import SplitPartsBlock from './SplitPartsBlock';
+import { durationParts, type DurationParts } from '../utils/durationParts';
 import { productionRanks, rankKey } from '../utils/productionRank';
 import PauseNowNote from './PauseNowNote';
 import UnitsTimeline from './UnitsTimeline';
@@ -237,6 +238,7 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
     hour: t('units.hour'),
     minute: t('units.minute'),
   };
+  const durParts = durationParts(result);
   // A custom production order («Organizza › Produzione»): each step's place
   // in production, by the step — the list keeps the form's order.
   const ranks = productionRanks(result.rows);
@@ -743,6 +745,11 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
           icon="📊"
           label={t('results.totalDuration')}
           value={formatDuration(result.totalDurationMinutes, units)}
+          note={
+            durParts && (
+              <DurationPartsNote parts={durParts} t={t} units={units} />
+            )
+          }
         />
         <SummaryItem
           icon="🏁"
@@ -905,11 +912,14 @@ function SummaryItem({
   label,
   value,
   accent = false,
+  note,
 }: {
   icon: string;
   label: string;
   value: string;
   accent?: boolean;
+  /** Small print under the value. */
+  note?: ReactNode;
 }) {
   return (
     <div
@@ -932,7 +942,41 @@ function SummaryItem({
       >
         {value}
       </dd>
+      {note && <dd className="mt-1.5">{note}</dd>}
     </div>
+  );
+}
+
+/** What Durata Totale is made of: production, pauses, the line stopped. */
+function DurationPartsNote({
+  parts,
+  t,
+  units,
+}: {
+  parts: DurationParts;
+  t: ReturnType<typeof useTranslation>['t'];
+  units: Parameters<typeof formatDuration>[1];
+}) {
+  const lines: [string, number, string?][] = [
+    [t('results.durationParts.production'), parts.production],
+    [t('results.durationParts.pauses'), parts.pauses],
+    [t('results.durationParts.stopped'), parts.stopped, t('results.durationParts.stoppedHint')],
+  ];
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs tabular-nums">
+      {lines
+        .filter(([, min]) => min > 0)
+        .map(([label, min, hint]) => (
+          <Fragment key={label}>
+            <dt className="text-ink-soft" title={hint}>
+              {label}
+            </dt>
+            <dd className="font-medium text-ink" title={hint}>
+              {formatDuration(min, units)}
+            </dd>
+          </Fragment>
+        ))}
+    </dl>
   );
 }
 
