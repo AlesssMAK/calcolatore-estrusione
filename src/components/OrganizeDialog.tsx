@@ -9,7 +9,6 @@ import type { BlockParams } from './MoveToBlockModal';
 import QueueEditor from './QueueEditor';
 import type { FormValues } from '../formSchema';
 import type { CalculatorMode } from '../types';
-import type { PauseFields } from '../utils/blocks';
 import type { SeqStep } from '../utils/queue';
 
 type Tab = 'layout' | 'production';
@@ -19,16 +18,18 @@ interface Props {
   /** A custom production order is set (a dot on its tab). */
   queueSet: boolean;
   onClose: () => void;
-  /** Disposizione: the blocks (old indexes — then the orders made there,
-   *  `added` —, in the new order), the new orders under them, what an order
-   *  now in another block takes, and the pause after each block. */
+  /** Disposizione: the blocks (old indexes, in the new order), the new
+   *  orders under them, and what an order now in another block takes. */
   onApplyLayout: (
     blocks: number[][],
     free: number[],
-    moved: Map<number, BlockParams>,
-    added: FormValues['orders'],
-    bounds: (PauseFields | null)[]
+    moved: Map<number, BlockParams>
   ) => void;
+  /** Disposizione «+»: a new order at the end of the form's `block`, in
+   *  the form's own card (what was moved here applied first). */
+  onAddOrder: (block: number) => void;
+  /** The order just made that way (its id): marked in Disposizione. */
+  made?: string;
   /** Produzione: the sizes' production order. */
   onApplyQueue: (seq: SeqStep[]) => void;
 }
@@ -50,6 +51,8 @@ export default function OrganizeDialog({
   queueSet,
   onClose,
   onApplyLayout,
+  onAddOrder,
+  made,
   onApplyQueue,
 }: Props) {
   const { t } = useTranslation();
@@ -60,8 +63,7 @@ export default function OrganizeDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // (one handled inside — a new order's form going back — doesn't close it)
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+      if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
@@ -132,14 +134,19 @@ export default function OrganizeDialog({
           }
         >
           <LayoutEditor
-            mode={mode}
             orders={values.orders ?? []}
             gapMode={values.settings?.gapMode}
             onCancel={onClose}
-            onApply={(blocks, free, moved, added, bounds) => {
-              onApplyLayout(blocks, free, moved, added, bounds);
+            onApply={(blocks, free, moved) => {
+              onApplyLayout(blocks, free, moved);
               onClose();
             }}
+            onAdd={(block, layout) => {
+              if (layout) onApplyLayout(...layout);
+              onAddOrder(block);
+              onClose();
+            }}
+            made={made}
           />
         </div>
         <div

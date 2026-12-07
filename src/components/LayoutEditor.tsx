@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
@@ -22,82 +22,48 @@ import OrderNumberTag from './OrderNumberTag';
 import SortableItem from './SortableItem';
 import MarqueeText from './MarqueeText';
 import PauseChip from './PauseChip';
-import NewOrderForm from './NewOrderForm';
 import type { BlockParams } from './MoveToBlockModal';
 import type { FormValues } from '../formSchema';
-import { useCatalog } from '../contexts/CatalogContext';
-import { reasonSnapshot } from '../lib/pauseReasons';
-import type { CalculatorMode, GapMode } from '../types';
-import {
-  blockLists,
-  layoutMoves,
-  pauseOf,
-  placedCount,
-  type PauseFields,
-} from '../utils/blocks';
-import { makeEmptyOrder, makeEmptySize } from '../utils/defaults';
+import type { GapMode } from '../types';
+import { blockLists, layoutMoves, pauseOf, placedCount } from '../utils/blocks';
 import { effectiveValue } from '../utils/inherit';
-import {
-  isNewProduct,
-  parseNum,
-  type NewOrderBlock,
-  type NewOrderDraft,
-} from '../utils/newOrder';
 import { sizesText } from '../utils/search';
 import { sizesLine } from '../utils/sizeGroups';
 
-/** A block here: what it was (`home`, its index when opened; one made here
- *  for a new product: below 0) and its orders. */
+/** A block here: what it was (`home`, its index when opened) and its orders. */
 interface Block {
   key: string;
   home: number;
   items: number[];
 }
 
-/** A pause between two blocks (by position), `id`: which one it is. */
-interface Bound {
-  id: string;
-  pause: PauseFields | null;
-}
-
-type FormOrder = FormValues['orders'][number];
-
-/** An order made here (its index: past the list's, in the order made). */
-interface Made {
-  order: FormOrder;
-  /** As typed — to change it again. */
-  draft: NewOrderDraft;
-  /** What it makes (an order moved into its block takes it). */
-  params: BlockParams;
-  /** The block it's at home in (one it made: its own). */
-  home: number;
-  /** The block it was made for. */
-  at: string;
-  /** It made a block of its own (another product): the stop before it. */
-  stopId?: string;
-  /** Taken out again. */
-  gone?: boolean;
-}
-
 interface Props {
-  mode: CalculatorMode;
   /** The orders as they were when «Organizza» opened. */
   orders: FormValues['orders'];
   gapMode?: GapMode;
   onCancel: () => void;
-  /** The blocks by position (indexes — of the orders, then of those made
-   *  here, in `added`'s order; a block left empty goes with its pause), the
-   *  new orders still waiting under them, what each order now in another
-   *  block takes over from it (an order made here: what it was made with),
-   *  the orders made here and the pause after each block. */
+  /** The blocks by position (old indexes, in the new order; a block left empty
+   *  goes with its pause), the new orders still waiting under them, and what
+   *  each order now in another block takes over from it. */
   onApply: (
     blocks: number[][],
     free: number[],
-    moved: Map<number, BlockParams>,
-    added: FormOrder[],
-    bounds: (PauseFields | null)[]
+    moved: Map<number, BlockParams>
   ) => void;
+  /** «+» under a block: a new order at its end, made in the form's own card
+   *  (`block`: the form's block once what's moved here is applied — passed
+   *  along, null when nothing was). */
+  onAdd: (block: number, layout: Layout | null) => void;
+  /** The order just made that way (its id): marked «Nuovo», in sight. */
+  made?: string;
 }
+
+/** What «Applica» passes on. */
+export type Layout = [
+  blocks: number[][],
+  free: number[],
+  moved: Map<number, BlockParams>,
+];
 
 const FREE = 'free';
 const orderId = (i: number) => `o:${i}`;
@@ -137,19 +103,18 @@ function EmptyBlock({ id, children }: { id: string; children: ReactNode }) {
  * or ↑/↓ past its block's edge) — it then takes that block's parameters
  * (product, speed, cavity), shown on it. The pauses stay between the blocks;
  * a block left empty goes with its pause. The new orders wait under the
- * blocks, until put into one. «+» under a block: a new order for it (see
- * NewOrderForm) — another product makes a block of its own after it.
+ * blocks, until put into one.
  */
 export default function LayoutEditor({
-  mode,
   orders,
   gapMode,
   onCancel,
   onApply,
+  onAdd,
+  made,
 }: Props) {
   'use no memo';
   const { t, i18n } = useTranslation();
-  const { settings } = useCatalog();
   const placedN = placedCount(orders) || orders.length;
   const placed = orders.slice(0, placedN);
   // The blocks as they are (their boundaries' pauses stay where they are).
@@ -160,224 +125,54 @@ export default function LayoutEditor({
   const [free, setFree] = useState<number[]>(() =>
     orders.map((_, i) => i).slice(placedN)
   );
-  const [bounds, setBounds] = useState<Bound[]>(() =>
-    initial.map((list, k) => ({
-      id: `p:${k}`,
-      pause: pauseOf(placed[list[list.length - 1]], gapMode),
-    }))
-  );
-  const [made, setMade] = useState<Made[]>([]);
-  // A new order being made (for the block `at`), or one made changed.
-  const [form, setForm] = useState<{ at: string; edit?: number } | null>(null);
-  const newHome = useRef(0);
   const [dropHint, setDropHint] = useState<{
     id: string;
     after: boolean;
   } | null>(null);
+  const boundary = initial.map(list =>
+    pauseOf(placed[list[list.length - 1]], gapMode)
+  );
   const multi = blocks.length > 1;
-  const madeLive = made.some(m => !m.gone);
   const changed =
-    madeLive ||
-    blocks.length !== initial.length ||
     blocks.some((b, k) => b.items.join() !== initial[k].join()) ||
     free.some((i, j) => i !== placedN + j);
 
-  // The orders, then those made here.
-  const all = [...orders, ...made.map(m => m.order)];
-  const madeOf = (i: number) =>
-    i >= orders.length ? made[i - orders.length] : undefined;
   // What an order now in another block takes over (see layoutMoves).
-  const paramsOf = (i: number): BlockParams =>
-    madeOf(i)?.params ?? {
-      productName: orders[i]?.productName,
-      speedMPerMin: effectiveValue(orders, i, 'speedMPerMin'),
-      cavity: effectiveValue(orders, i, 'cavity'),
-    };
-  const madeHomes = new Map(made.map((m, j) => [orders.length + j, m.home]));
-  const moved = layoutMoves(orders, blocks, paramsOf, gapMode, madeHomes);
-  const homeOf = (i: number) =>
-    madeOf(i)?.home ?? initial.findIndex(list => list.includes(i));
+  const paramsOf = (i: number): BlockParams => ({
+    productName: orders[i]?.productName,
+    speedMPerMin: effectiveValue(orders, i, 'speedMPerMin'),
+    cavity: effectiveValue(orders, i, 'cavity'),
+  });
+  const moved = layoutMoves(orders, blocks, paramsOf, gapMode);
+  const layout = (): Layout => [blocks.map(b => b.items), free, moved];
 
-  // What a block makes: its own orders' (the last of them — not `skip`, the
-  // one being changed), else its first order's as it was.
-  const blockOf = (b: Block, skip?: number): NewOrderBlock => {
-    const others = b.items.filter(i => i !== skip);
-    const own = others.filter(i => homeOf(i) === b.home);
-    const ref = own[own.length - 1] ?? initial[b.home]?.[0] ?? others[others.length - 1];
-    const params = ref !== undefined ? paramsOf(ref) : {};
-    // Its product: the last one named in it (an order without one makes it too).
-    const named = [...own]
-      .reverse()
-      .map(i => all[i]?.productName?.trim())
-      .find(Boolean);
-    return {
-      n: blocks.length > 1 ? blocks.indexOf(b) + 1 : 0,
-      params: { ...params, productName: named || params.productName },
-      useTotalLength: ref !== undefined && !!all[ref]?.useTotalLength,
-    };
-  };
-
-  // The stop picked for a new product's block.
-  const stopPause = (stop: string): PauseFields => {
-    const r = settings.pauseReasons.find(x => x.id === stop);
-    return {
-      gapEnabled: true,
-      gapAfterMin: r?.durationMin ?? undefined,
-      gapUntil: undefined,
-      gapReason: r ? reasonSnapshot(r) : undefined,
-    };
-  };
-
-  // The order as the form keeps it: the block's speed / cavity are inherited
-  // (left empty) unless it's another product's or they were changed.
-  const orderOf = (d: NewOrderDraft, b: NewOrderBlock, own: boolean, id?: string): FormOrder => {
-    const base = makeEmptyOrder(mode, d.useTotalLength, d.productName.trim());
-    const speed = parseNum(d.speed);
-    const cavity = parseNum(d.cavity);
-    return {
-      ...base,
-      id: id ?? base.id,
-      orderNumber: d.orderNumber.trim() || undefined,
-      totalLengthM: d.useTotalLength ? parseNum(d.totalLengthM) : undefined,
-      sizes: d.useTotalLength
-        ? base.sizes
-        : d.sizes.map(s => ({
-            ...makeEmptySize(),
-            uid: s.uid,
-            sheets: parseNum(s.sheets),
-            length: parseNum(s.length),
-          })),
-      speedMPerMin: own || speed !== b.params.speedMPerMin ? speed : undefined,
-      ...(mode === 'profiles'
-        ? { cavity: own || cavity !== b.params.cavity ? cavity : undefined }
-        : {}),
-    } as FormOrder;
-  };
-
-  interface State {
-    blocks: Block[];
-    bounds: Bound[];
-    made: Made[];
-  }
-  // An order made here out again; a block it made, left empty, goes with the
-  // stop it came with.
-  const without = (st: State, j: number): State => {
-    const i = orders.length + j;
-    const m = st.made[j];
-    let blocks = st.blocks.map(b => ({ ...b, items: b.items.filter(x => x !== i) }));
-    let bounds = st.bounds;
-    const mine = blocks.find(b => b.home === m.home && m.stopId);
-    if (mine && mine.items.length === 0) {
-      blocks = blocks.filter(b => b !== mine);
-      bounds = bounds.filter(x => x.id !== m.stopId);
-    }
-    return {
-      blocks,
-      bounds,
-      made: st.made.map((x, k) => (k === j ? { ...x, gone: true } : x)),
-    };
-  };
-  // A new order (or one changed: `slot`) at the end of the block `at` — or,
-  // another product, in a block of its own right after it: the stop between
-  // them, the block's closing pause now after it.
-  const withNew = (st: State, at: string, d: NewOrderDraft, slot?: number): State => {
-    const k = st.blocks.findIndex(b => b.key === at);
-    const b = st.blocks[k];
-    const nb = blockOf(b);
-    const own = isNewProduct(nb.params.productName, d.productName);
-    const j = slot ?? st.made.length;
-    const i = orders.length + j;
-    const order = orderOf(d, nb, own, slot !== undefined ? st.made[slot].order.id : undefined);
-    const params: BlockParams = {
-      productName: d.productName.trim() || undefined,
-      speedMPerMin: parseNum(d.speed),
-      cavity: mode === 'profiles' ? parseNum(d.cavity) : nb.params.cavity,
-    };
-    const put = (m: Made) =>
-      slot !== undefined
-        ? st.made.map((x, q) => (q === slot ? m : x))
-        : [...st.made, m];
-    if (!own) {
-      return {
-        blocks: st.blocks.map(x => (x === b ? { ...x, items: [...x.items, i] } : x)),
-        bounds: st.bounds,
-        made: put({ order, draft: d, params, home: b.home, at }),
-      };
-    }
-    newHome.current += 1;
-    const home = -newHome.current;
-    const stopId = `s:${newHome.current}`;
-    const blocks = [...st.blocks];
-    blocks.splice(k + 1, 0, { key: `n:${newHome.current}`, home, items: [i] });
-    const bounds = [...st.bounds];
-    bounds.splice(k, 0, { id: stopId, pause: stopPause(d.stop) });
-    return {
-      blocks,
-      bounds,
-      made: put({ order, draft: d, params, home, at, stopId }),
-    };
-  };
-  const commit = (st: State) => {
-    setBlocks(st.blocks);
-    setBounds(st.bounds);
-    setMade(st.made);
-  };
-  const state = (): State => ({ blocks, bounds, made });
-  // The block an order made here is for: the one it's in — or, in the block
-  // it made, the one that was for.
-  const madeFor = (j: number): Block | undefined => {
-    const m = made[j];
-    const cur = blocks.find(b => b.items.includes(orders.length + j));
-    const inOwn = !!cur && !!m.stopId && cur.home === m.home;
-    return (inOwn ? blocks.find(b => b.key === m.at) : cur) ?? cur;
-  };
-  // Made: back to the list, on it.
-  const saveForm = (d: NewOrderDraft) => {
-    if (!form) return;
-    const j = form.edit;
-    setForm(null);
-    if (j === undefined) {
-      commit(withNew(state(), form.at, d));
-      return;
-    }
-    const m = made[j];
-    const i = orders.length + j;
-    const ref = madeFor(j);
-    const cur = blocks.find(b => b.items.includes(i));
-    const inOwn = !!cur && !!m.stopId && cur.home === m.home;
-    const nb = ref ? blockOf(ref, i) : undefined;
-    const own = !!nb && isNewProduct(nb.params.productName, d.productName);
-    if (nb && own === inOwn) {
-      // Where it is: just what it is (and the stop before its block).
-      const params: BlockParams = {
-        productName: d.productName.trim() || undefined,
-        speedMPerMin: parseNum(d.speed),
-        cavity: mode === 'profiles' ? parseNum(d.cavity) : nb.params.cavity,
-      };
-      setMade(cur =>
-        cur.map((x, q) =>
-          q === j ? { ...x, draft: d, params, order: orderOf(d, nb, own, x.order.id) } : x
+  // «+» under a block (n: its number; none: the only one). What's moved here
+  // goes to the form first: the new order is made in its card, at the end of
+  // the block as it then stands (a block left empty is gone by then).
+  const addButton = (k: number, n?: number) => (
+    <button
+      type="button"
+      onClick={() =>
+        onAdd(
+          blocks.slice(0, k).filter(b => b.items.length > 0).length,
+          changed ? layout() : null
         )
-      );
-      if (own && m.stopId) {
-        setBounds(cur =>
-          cur.map(x => (x.id === m.stopId ? { ...x, pause: stopPause(d.stop) } : x))
-        );
       }
-      return;
-    }
-    // Into a block of its own, or back into the one it was for.
-    const st = without(state(), j);
-    const at =
-      ref && st.blocks.some(b => b.key === ref.key)
-        ? ref.key
-        : st.blocks[st.blocks.length - 1].key;
-    commit(withNew(st, at, d, j));
-  };
-  const removeMade = (j: number) => {
-    commit(without(state(), j));
-    setForm(null);
-  };
+      title={n ? t('orders.addToBlock', { n }) : t('organize.addOrder')}
+      className="mt-1.5 flex h-8 w-full items-center justify-center gap-1 rounded-md border border-dashed border-brand-300 text-xs font-semibold text-brand-700 transition hover:border-brand-600 hover:bg-brand-50 sm:text-sm"
+    >
+      <span aria-hidden className="text-base leading-none">
+        +
+      </span>
+      {n ? t('orders.addToBlock', { n }) : t('organize.addOrder')}
+    </button>
+  );
+
+  // Back from making one: it in sight.
+  const madeRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    madeRef.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -479,82 +274,6 @@ export default function LayoutEditor({
     position.set(i, n + 1)
   );
 
-  // «Applica»: a block made here left empty goes with its stop; the orders
-  // made here numbered after the list's, in the order made.
-  const apply = () => {
-    let bl = blocks;
-    let bd = bounds;
-    for (const b of blocks) {
-      const m = made.find(x => x.home === b.home && x.stopId);
-      if (b.home < 0 && b.items.length === 0 && m) {
-        bl = bl.filter(x => x !== b);
-        bd = bd.filter(x => x.id !== m.stopId);
-      }
-    }
-    const live = made.filter(m => !m.gone);
-    const index = new Map<number, number>();
-    made.forEach((m, j) => {
-      if (!m.gone) index.set(orders.length + j, orders.length + index.size);
-    });
-    const at = (i: number) => index.get(i) ?? i;
-    const out = new Map<number, BlockParams>();
-    moved.forEach((p, i) => out.set(at(i), p));
-    // An order made here, at home: what it was made with (its speed / cavity
-    // left to inherit stay so).
-    made.forEach((m, j) => {
-      const i = orders.length + j;
-      if (m.gone || moved.has(i)) return;
-      out.set(at(i), {
-        productName: m.order.productName,
-        speedMPerMin: m.order.speedMPerMin,
-        cavity: m.order.cavity,
-      });
-    });
-    onApply(
-      bl.map(b => b.items.map(at)),
-      free,
-      out,
-      live.map(m => m.order),
-      bd.map(x => x.pause)
-    );
-  };
-
-  if (form) {
-    const m = form.edit !== undefined ? made[form.edit] : undefined;
-    const b =
-      (form.edit !== undefined ? madeFor(form.edit) : undefined) ??
-      blocks.find(x => x.key === form.at) ??
-      blocks[blocks.length - 1];
-    return (
-      <NewOrderForm
-        // a fresh form for each one
-        key={`${form.at}:${form.edit ?? 'new'}`}
-        mode={mode}
-        block={blockOf(b, form.edit !== undefined ? orders.length + form.edit : undefined)}
-        initial={m?.draft}
-        productNames={all.map(o => o?.productName)}
-        onCancel={() => setForm(null)}
-        onSave={saveForm}
-        onRemove={form.edit !== undefined ? () => removeMade(form.edit!) : undefined}
-      />
-    );
-  }
-
-  // «+» under a block (n: its number; none: the only one): a new order for it.
-  const addButton = (b: Block, n?: number) => (
-    <button
-      type="button"
-      onClick={() => setForm({ at: b.key })}
-      title={n ? t('orders.addToBlock', { n }) : t('organize.addOrder')}
-      className="mt-1.5 flex h-8 w-full items-center justify-center gap-1 rounded-md border border-dashed border-brand-300 text-xs font-semibold text-brand-700 transition hover:border-brand-600 hover:bg-brand-50 sm:text-sm"
-    >
-      <span aria-hidden className="text-base leading-none">
-        +
-      </span>
-      {n ? t('orders.addToBlock', { n }) : t('organize.addOrder')}
-    </button>
-  );
-
   const num = (n: number) => n.toLocaleString(i18n.resolvedLanguage);
   const takesText = (p: BlockParams) =>
     [
@@ -588,11 +307,11 @@ export default function LayoutEditor({
   };
 
   const orderRow = (i: number, group: string, idx: number) => {
-    const o = all[i];
-    const mine = madeOf(i);
+    const o = orders[i];
     const sizes =
       !o.useTotalLength && o.sizes?.length ? sizesLine(o.sizes) : sizesText(o);
     const takes = moved.get(i);
+    const isMade = !!made && o.id === made;
     const arrow = (dir: -1 | 1) => {
       const step = stepOf(group, idx, dir);
       const title = step?.block
@@ -619,13 +338,16 @@ export default function LayoutEditor({
         <SortableItem id={orderId(i)}>
           {({ setNodeRef, style, handleProps }) => (
             <li
-              ref={setNodeRef}
+              ref={node => {
+                setNodeRef(node);
+                if (isMade) madeRef.current = node;
+              }}
               style={style}
               className={`flex items-center gap-2 rounded-md border bg-white px-2 py-1.5 ${
                 takes
                   ? 'border-amber-300'
-                  : mine
-                    ? 'border-success/40'
+                  : isMade
+                    ? 'border-success'
                     : 'border-neutral-200'
               }`}
             >
@@ -642,50 +364,31 @@ export default function LayoutEditor({
                 #{position.get(i)}
               </span>
               <OrderNumberTag value={o.orderNumber} />
-              {(() => {
-                const body = (
-                  <>
-                    {mine && (
-                      <span className="mb-0.5 inline-block rounded bg-success/10 px-1.5 text-[10px] font-semibold text-success uppercase">
-                        {t('organize.madeBadge')}
-                      </span>
-                    )}
-                    {o.productName?.trim() ? (
-                      <MarqueeText
-                        text={o.productName.trim()}
-                        className="text-sm font-medium text-ink"
-                      />
-                    ) : (
-                      <span className="block text-sm text-ink-soft">—</span>
-                    )}
-                    {sizes && (
-                      <span className="block truncate text-[11px] text-ink-soft">
-                        {sizes}
-                      </span>
-                    )}
-                    {takes && (
-                      <span className="block text-[11px] leading-snug text-amber-800">
-                        ↪ {t('organize.takes')} {takesText(takes) || '—'}
-                      </span>
-                    )}
-                  </>
-                );
-                // One made here: a tap changes it.
-                return mine ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setForm({ at: mine.at, edit: i - orders.length })
-                    }
-                    title={t('organize.editNew')}
-                    className="min-w-0 flex-1 rounded text-left transition hover:bg-brand-50"
-                  >
-                    {body}
-                  </button>
+              <span className="min-w-0 flex-1">
+                {isMade && (
+                  <span className="mb-0.5 inline-block rounded bg-success/10 px-1.5 py-px text-[10px] font-semibold tracking-wide text-success uppercase">
+                    {t('organize.madeBadge')}
+                  </span>
+                )}
+                {o.productName?.trim() ? (
+                  <MarqueeText
+                    text={o.productName.trim()}
+                    className="text-sm font-medium text-ink"
+                  />
                 ) : (
-                  <span className="min-w-0 flex-1">{body}</span>
-                );
-              })()}
+                  <span className="block text-sm text-ink-soft">—</span>
+                )}
+                {sizes && (
+                  <span className="block truncate text-[11px] text-ink-soft">
+                    {sizes}
+                  </span>
+                )}
+                {takes && (
+                  <span className="block text-[11px] leading-snug text-amber-800">
+                    ↪ {t('organize.takes')} {takesText(takes) || '—'}
+                  </span>
+                )}
+              </span>
               {arrow(-1)}
               {arrow(1)}
             </li>
@@ -787,21 +490,21 @@ export default function LayoutEditor({
                             <EmptyBlock id={emptyId(b.key)}>
                               ⚠{' '}
                               {t(
-                                bounds[k]?.pause
+                                boundary[k]
                                   ? 'orders.moveEmpties'
                                   : 'orders.moveEmptiesNoPause',
                                 { n: k + 1 }
                               )}
                             </EmptyBlock>
                           )}
-                          {addButton(b, k + 1)}
+                          {b.items.length > 0 && addButton(k, k + 1)}
                         </li>
                       )}
                     </SortableItem>
                     {/* The boundary's pause stays here, whatever block comes. */}
-                    {bounds[k]?.pause &&
+                    {boundary[k] &&
                       (k < blocks.length - 1 || free.length > 0) && (
-                        <PauseChip pause={bounds[k].pause!} />
+                        <PauseChip pause={boundary[k]!} />
                       )}
                   </Fragment>
                 ))}
@@ -811,7 +514,7 @@ export default function LayoutEditor({
             blocks[0] && (
               <>
                 {orderList(blocks[0].key, blocks[0].items)}
-                {addButton(blocks[0])}
+                {blocks[0].items.length > 0 && addButton(0)}
               </>
             )
           )}
@@ -837,7 +540,7 @@ export default function LayoutEditor({
         </button>
         <button
           type="button"
-          onClick={apply}
+          onClick={() => onApply(...layout())}
           disabled={!changed}
           className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
         >
