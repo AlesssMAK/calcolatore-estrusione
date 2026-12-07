@@ -1,7 +1,24 @@
+import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isJumpTap, notePress, revealJump } from './tapToJump';
+
+/** A value as text: a tap opens its field (TapToEdit) — the same element
+ *  kept, its role gone, by the time the click reaches the card. */
+function OpensField() {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <div className="contents">
+      <input aria-label="qty" />
+    </div>
+  ) : (
+    <div role="button" onClick={() => flushSync(() => setOpen(true))}>
+      500 pz
+    </div>
+  );
+}
 
 function Card({ onJump }: { onJump: () => void }) {
   return (
@@ -12,6 +29,7 @@ function Card({ onJump }: { onJump: () => void }) {
       }}
     >
       <p>Fine ordine</p>
+      <OpensField />
       <input aria-label="speed" />
       <button type="button">Σ</button>
       <div role="listbox">
@@ -39,6 +57,14 @@ describe('tapToJump', () => {
     await userEvent.click(screen.getByLabelText('speed'));
     await userEvent.click(screen.getByText('Σ'));
     await userEvent.click(screen.getByText('H16'));
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it('not on a value that opens its field on that tap', async () => {
+    const onJump = vi.fn();
+    render(<Card onJump={onJump} />);
+    await userEvent.click(screen.getByText('500 pz'));
+    expect(screen.getByLabelText('qty')).toBeTruthy();
     expect(onJump).not.toHaveBeenCalled();
   });
 

@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, PointerEvent } from 'react';
 
 // An order's card in the form and its result jump to each other on a tap —
 // a tap on the card itself, not on what's in it: a field, a button, a list,
@@ -15,25 +15,30 @@ const isEditing = (el: Element | null) =>
   el instanceof HTMLSelectElement ||
   (el instanceof HTMLElement && el.isContentEditable);
 
-// What had the focus when the tap began (one pointer at a time: a module
-// value, so a re-render between press and click — a blur validates — can't
-// lose it).
+// What had the focus when the tap began, and whether it began on a control
+// (one pointer at a time: module values, so a re-render between press and
+// click — a blur validates, a value turns into its field (TapToEdit), the
+// element kept, its role gone — can't lose it).
 let editingAtPress = false;
+let controlAtPress = false;
 
 /** onPointerDownCapture of a jumping element. */
-export const notePress = () => {
+export const notePress = (e: PointerEvent<HTMLElement>) => {
   editingAtPress = isEditing(document.activeElement);
+  controlAtPress = e.target instanceof Element && !!e.target.closest(CONTROLS);
 };
 
 /** Is this click a tap on the element itself (see above)? */
 export function isJumpTap(e: MouseEvent<HTMLElement>): boolean {
   const editing = editingAtPress;
+  const control = controlAtPress;
   editingAtPress = false;
+  controlAtPress = false;
   const target = e.target;
   if (!(target instanceof Element) || !e.currentTarget.contains(target)) {
     return false; // (a portal's content: in the tree, not on the element)
   }
-  if (editing || target.closest(CONTROLS)) return false;
+  if (editing || control || target.closest(CONTROLS)) return false;
   return !window.getSelection()?.toString();
 }
 
