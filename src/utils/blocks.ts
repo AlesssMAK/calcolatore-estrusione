@@ -214,26 +214,72 @@ export function blockLists(orders: BlockOrder[], gapMode?: GapMode): number[][] 
 }
 
 /**
- * Lay the blocks out anew (each a list of the old indexes of its orders, in
- * their new order — «Organizza › Disposizione»): blocks in any order, orders
- * anywhere in their own block; the boundary pauses stay where they are. Null
- * when nothing moved, or when it isn't the same blocks re-arranged.
+ * Lay the orders out anew («Organizza › Disposizione»): the blocks by position
+ * (each a list of old indexes, in their new order — blocks in any order,
+ * orders into any block, new ones too) and the new orders still waiting under
+ * them. The pauses stay on the boundaries (by position); a block left empty
+ * disappears with its closing pause. Null when it isn't every order once.
+ * (The same places can still be a change: a new order into the block right
+ * above it.)
  */
-export function rearrangeBlocks(
-  orders: BlockOrder[],
+export function layoutBlocks(
+  orders: (BlockOrder & Pick<Order, 'unplaced'>)[],
   blocks: number[][],
+  free: number[],
   gapMode?: GapMode,
 ): Rearrangement | null {
-  const { blocks: was, boundary } = split(orders, gapMode);
-  const sameSets =
-    blocks.length === was.length &&
-    blocks.every((list) => {
-      const w = was.find((b) => b.includes(list[0]));
-      return !!w && w.length === list.length && list.every((i) => w.includes(i));
+  const placed = placedCount(orders) || orders.length;
+  const { boundary } = split(orders.slice(0, placed), gapMode);
+  const all = [...blocks.flat(), ...free];
+  if (
+    blocks.length !== boundary.length ||
+    all.length !== orders.length ||
+    new Set(all).size !== all.length ||
+    all.some((i) => !(i >= 0 && i < orders.length))
+  ) {
+    return null;
+  }
+  const kept = blocks.map((list) => list.length > 0);
+  const r = arrange(
+    blocks.filter((_, k) => kept[k]),
+    boundary.filter((_, k) => kept[k]),
+  );
+  for (const i of free) {
+    r.order.push(i);
+    r.pauses.push(pauseOf(orders[i], gapMode));
+  }
+  return r;
+}
+
+/**
+ * Which orders change block in a new layout and what each takes over from its
+ * new block: the parameters of the nearest order that was already there —
+ * above it, else below — or, in a block holding only newcomers, of the block's
+ * first order as it was. `blocks`: each block by what it was (`home`, its
+ * index before) with its orders now; a new order still waiting is in none.
+ */
+export function layoutMoves<P>(
+  orders: (BlockOrder & Pick<Order, 'unplaced'>)[],
+  blocks: { home: number; items: number[] }[],
+  paramsOf: (i: number) => P,
+  gapMode?: GapMode,
+): Map<number, P> {
+  const placed = placedCount(orders) || orders.length;
+  const was = split(orders.slice(0, placed), gapMode).blocks;
+  const homeOf = new Map<number, number>();
+  was.forEach((list, k) => list.forEach((i) => homeOf.set(i, k)));
+  const out = new Map<number, P>();
+  for (const { home, items } of blocks) {
+    const native = (i: number) => homeOf.get(i) === home;
+    items.forEach((i, j) => {
+      if (native(i)) return;
+      const above = items.slice(0, j).reverse().find(native);
+      const below = items.slice(j + 1).find(native);
+      const from = above ?? below ?? was[home]?.[0];
+      if (from !== undefined) out.set(i, paramsOf(from));
     });
-  if (!sameSets) return null;
-  const r = arrange(blocks, boundary);
-  return r.order.every((old, i) => old === i) ? null : r;
+  }
+  return out;
 }
 
 /**

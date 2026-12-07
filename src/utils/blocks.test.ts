@@ -5,13 +5,14 @@ import {
   blockLists,
   blockMateIds,
   blockRanges,
+  layoutBlocks,
+  layoutMoves,
   moveBlock,
   moveInBlock,
   moveToBlock,
   leaveBlock,
   pausesAfterRemoval,
   placedCount,
-  rearrangeBlocks,
   type PauseFields,
 } from './blocks';
 import type { Order } from '../types';
@@ -175,26 +176,74 @@ describe('leaveBlock', () => {
   });
 });
 
-describe('rearrangeBlocks («Organizza › Disposizione»)', () => {
+describe('layoutBlocks («Organizza › Disposizione»)', () => {
   it('starts from the blocks as they are', () => {
     expect(blockLists(list())).toEqual([[0, 1], [2], [3, 4]]);
   });
 
   it('blocks and the orders in them, in one go; the pauses stay on the boundaries', () => {
     const o = list();
-    const r = rearrangeBlocks(o, [[4, 3], [1, 0], [2]])!;
+    const r = layoutBlocks(o, [[4, 3], [1, 0], [2]], [])!;
     expect(ids(o, r.order)).toEqual(['C2', 'C1', 'A2', 'A1', 'B1']);
     // [C2 C1] ⏸cambio [A2 A1] ⏸pulizia [B1]
     expect(r.pauses).toEqual([null, cambio, null, pulizia, null]);
   });
 
-  it('nothing moved: null', () => {
-    expect(rearrangeBlocks(list(), [[0, 1], [2], [3, 4]])).toBeNull();
+  it('an order into another block: the boundary pauses stay where they are', () => {
+    const o = list();
+    const r = layoutBlocks(o, [[0], [1, 2], [3, 4]], [])!;
+    expect(ids(o, r.order)).toEqual(['A1', 'A2', 'B1', 'C1', 'C2']);
+    expect(r.pauses).toEqual([cambio, null, pulizia, null, null]);
   });
 
-  it('an order into another block is not this (it asks first, in the form)', () => {
-    expect(rearrangeBlocks(list(), [[0], [1, 2], [3, 4]])).toBeNull();
-    expect(rearrangeBlocks(list(), [[0, 1], [2, 3, 4]])).toBeNull();
+  it('a block left empty disappears with its closing pause', () => {
+    const o = list();
+    const r = layoutBlocks(o, [[0, 1], [], [2, 3, 4]], [])!;
+    expect(ids(o, r.order)).toEqual(['A1', 'A2', 'B1', 'C1', 'C2']);
+    expect(r.pauses).toEqual([null, cambio, null, null, null]);
+  });
+
+  it('new orders: into a block, or left waiting with their own pause', () => {
+    const o: Order[] = [...list(), { id: 'N1', unplaced: true }, { id: 'N2', unplaced: true, ...pulizia }];
+    const r = layoutBlocks(o, [[5, 0, 1], [2], [3, 4]], [6])!;
+    expect(ids(o, r.order)).toEqual(['N1', 'A1', 'A2', 'B1', 'C1', 'C2', 'N2']);
+    expect(r.pauses).toEqual([null, null, cambio, pulizia, null, null, pulizia]);
+  });
+
+  it('not every order once: null', () => {
+    expect(layoutBlocks(list(), [[0, 1], [2], [3]], [])).toBeNull();
+    expect(layoutBlocks(list(), [[0, 1], [2, 2], [3, 4]], [])).toBeNull();
+    expect(layoutBlocks(list(), [[0, 1, 2], [3, 4]], [])).toBeNull();
+  });
+});
+
+describe('layoutMoves (what a moved order takes over)', () => {
+  const o = list();
+  const at = (blocks: number[][]) => blocks.map((items, home) => ({ home, items }));
+
+  it('from the order of the block above it, else below; nothing for the ones at home', () => {
+    const moves = layoutMoves(o, at([[0, 1, 3], [2], [4]]), (i) => o[i].id);
+    expect([...moves]).toEqual([[3, 'A2']]);
+    expect([...layoutMoves(o, at([[4, 0, 1], [2], [3]]), (i) => o[i].id)]).toEqual([[4, 'A1']]);
+  });
+
+  it('a block holding only newcomers: its first order as it was', () => {
+    // B1 goes to A, C1 into B
+    const moves = layoutMoves(o, at([[0, 1, 2], [3], [4]]), (i) => o[i].id);
+    expect([...moves]).toEqual([[2, 'A2'], [3, 'B1']]);
+  });
+
+  it('blocks moved: by what they were, not where they are', () => {
+    const moves = layoutMoves(
+      o,
+      [
+        { home: 2, items: [3, 4, 0] },
+        { home: 0, items: [1] },
+        { home: 1, items: [2] },
+      ],
+      (i) => o[i].id,
+    );
+    expect([...moves]).toEqual([[0, 'C2']]);
   });
 });
 

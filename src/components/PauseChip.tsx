@@ -3,9 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { fmtPause, pauseColorHex } from '../lib/pauseReasons';
 import type { PauseFields } from '../utils/blocks';
 
-/** The pause between two blocks, as a slim row of the «Organizza» lists: its
- *  reason (colour, name) and how long — or until when. */
-export default function PauseChip({ pause }: { pause: PauseFields }) {
+/** A pause as a slim row of the «Organizza» lists — between two blocks, or
+ *  after a size: its reason (colour, name; else `label`) and how long — or
+ *  until when. */
+export default function PauseChip({
+  pause,
+  label,
+}: {
+  pause: PauseFields;
+  label?: string;
+}) {
   const { t } = useTranslation();
   const hex = pauseColorHex(pause.gapReason?.color ?? 'grey');
   return (
@@ -19,7 +26,7 @@ export default function PauseChip({ pause }: { pause: PauseFields }) {
         style={{ backgroundColor: hex }}
       />
       <span className="min-w-0 flex-1 truncate font-medium">
-        ⏸ {pause.gapReason?.name ?? t('orders.togglePause')}
+        ⏸ {pause.gapReason?.name ?? label ?? t('orders.togglePause')}
       </span>
       {pause.gapUntil !== undefined
         ? pause.gapUntil && (

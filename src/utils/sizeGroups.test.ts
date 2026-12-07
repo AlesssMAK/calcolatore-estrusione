@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { afterMove, groupOf, groupRuns, mergeAfter, splitAfter } from './sizeGroups';
+import {
+  afterMove,
+  groupOf,
+  groupRuns,
+  mergeAfter,
+  sizeGroupLabels,
+  sizesLine,
+  splitAfter,
+} from './sizeGroups';
 
 describe('sizeGroups', () => {
   it('reads a size without a group as group 0', () => {
@@ -36,5 +44,45 @@ describe('sizeGroups', () => {
     // the same number apart: two frames
     expect(groupRuns([0, 1, 2], [0, 1, 0])).toEqual([[0], [1], [2]]);
     expect(groupRuns([2, 0, 1], [0, 0, 0])).toEqual([[2, 0, 1]]);
+  });
+});
+
+describe('sizeGroupLabels', () => {
+  it('one group: nothing to tell', () => {
+    expect(sizeGroupLabels({ sizes: [{}, { group: 0 }] })).toBeNull();
+    expect(sizeGroupLabels({})).toBeNull();
+  });
+
+  it('numbered down the order, with their titles', () => {
+    expect(
+      sizeGroupLabels({
+        sizes: [{}, {}, { group: 3 }, { group: 1 }],
+        sizeGroupTitles: { g3: ' Primi ', g1: '' },
+      }),
+    ).toEqual([{ n: 1 }, { n: 1 }, { n: 2, title: 'Primi' }, { n: 3 }]);
+  });
+});
+
+describe('sizesLine', () => {
+  it('groups split by «│», a stop after a size by «⏸»', () => {
+    expect(
+      sizesLine([
+        { sheets: 100, length: 2000 },
+        { sheets: 40, length: 1000, gapEnabled: true },
+        { sheets: 30, length: 1500 },
+        { sheets: 5, length: 900, group: 1 },
+        { sheets: 8, length: 700, group: 1, gapEnabled: true },
+      ]),
+    ).toBe('100 × 2000, 40 × 1000 ⏸ 30 × 1500 │ 5 × 900, 8 × 700');
+  });
+
+  it('a stop at the end of a group, and empty sizes left out', () => {
+    expect(
+      sizesLine([
+        { sheets: 1, length: 2, gapEnabled: true },
+        {},
+        { sheets: 3, group: 2 },
+      ]),
+    ).toBe('1 × 2 ⏸ │ 3 × —');
   });
 });

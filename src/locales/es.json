@@ -230,9 +230,11 @@
       "layout": "Disposición",
       "production": "Producción"
     },
-    "layoutHint": "Dónde están los pedidos: en el formulario, en los resultados y por tanto en producción. Arrastra (⠿) o usa ↑↓: un bloque se mueve entero, un pedido dentro de su bloque; las pausas se quedan entre los bloques. Para llevar un pedido a otro bloque, arrástralo en el formulario.",
+    "layoutHint": "Dónde están los pedidos: en el formulario, en los resultados y por tanto en producción. Arrastra (⠿) o usa ↑↓: un bloque se mueve entero; un pedido también a otro bloque, y toma sus parámetros. Las pausas se quedan entre los bloques.",
     "blockUp": "Subir el bloque",
-    "blockDown": "Bajar el bloque"
+    "blockDown": "Bajar el bloque",
+    "toBlock": "Mover al Bloque {{n}}",
+    "takes": "Toma del bloque:"
   },
   "results": {
     "title": "Resultado",
