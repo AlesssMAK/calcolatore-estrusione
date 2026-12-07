@@ -4,8 +4,7 @@ import { useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import BareButton from './BareButton';
 import { CloseIcon } from './ActionIcons';
-import LayoutEditor from './LayoutEditor';
-import type { BlockParams } from './MoveToBlockModal';
+import LayoutEditor, { type Layout } from './LayoutEditor';
 import QueueEditor from './QueueEditor';
 import type { FormValues } from '../formSchema';
 import type { CalculatorMode } from '../types';
@@ -17,26 +16,28 @@ interface Props {
   mode: CalculatorMode;
   /** A custom production order is set (a dot on its tab). */
   queueSet: boolean;
+  /** Closed without «Applica»: what was done to the form from here (an
+   *  order made) is taken back. */
   onClose: () => void;
-  /** Disposizione: the blocks (old indexes, in the new order), the new
-   *  orders under them, and what an order now in another block takes. */
-  onApplyLayout: (
-    blocks: number[][],
-    free: number[],
-    moved: Map<number, BlockParams>
-  ) => void;
+  /** Disposizione «Applica» (closes it): the blocks (old indexes, in the new
+   *  order), the new orders under them, and what an order now in another
+   *  block takes — null: nothing moved (only orders made). */
+  onApplyLayout: (layout: Layout | null) => void;
   /** Disposizione «+»: a new order at the end of the form's `block` (what
-   *  was moved here applied first) — its card then shown here (`newOrder`). */
-  onAddOrder: (block: number) => void;
+   *  was moved here, `layout`, applied first) — its card then shown here
+   *  (`newOrder`). */
+  onAddOrder: (block: number, layout: Layout | null) => void;
   /** The order being made: its card (the form's own), its block's number
    *  (none: the only one). */
   newOrder?: { block?: number; card: ReactNode } | null;
   /** Back to the list with it / without it (taken back). */
   onNewDone: () => void;
   onNewCancel: () => void;
-  /** The order just made that way (its id): marked in Disposizione. */
-  made?: string;
-  /** Produzione: the sizes' production order. */
+  /** The orders made that way (their ids): marked in Disposizione. */
+  made?: string[];
+  /** Something done to the form from here already: «Applica» keeps it. */
+  pending?: boolean;
+  /** Produzione «Applica» (closes it): the sizes' production order. */
   onApplyQueue: (seq: SeqStep[]) => void;
 }
 
@@ -62,6 +63,7 @@ export default function OrganizeDialog({
   onNewDone,
   onNewCancel,
   made,
+  pending,
   onApplyQueue,
 }: Props) {
   const { t } = useTranslation();
@@ -188,15 +190,10 @@ export default function OrganizeDialog({
             orders={values.orders ?? []}
             gapMode={values.settings?.gapMode}
             onCancel={onClose}
-            onApply={(blocks, free, moved) => {
-              onApplyLayout(blocks, free, moved);
-              onClose();
-            }}
-            onAdd={(block, layout) => {
-              if (layout) onApplyLayout(...layout);
-              onAddOrder(block);
-            }}
+            onApply={onApplyLayout}
+            onAdd={onAddOrder}
             made={made}
+            pending={pending}
           />
         </div>
         <div
@@ -208,10 +205,7 @@ export default function OrganizeDialog({
             mode={mode}
             values={values}
             onCancel={onClose}
-            onApply={seq => {
-              onApplyQueue(seq);
-              onClose();
-            }}
+            onApply={onApplyQueue}
           />
         </div>
       </div>

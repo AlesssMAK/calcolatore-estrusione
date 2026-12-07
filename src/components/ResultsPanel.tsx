@@ -23,6 +23,7 @@ import { isJumpTap, notePress } from '../utils/tapToJump';
 import { blockSpans, sizeGroupEnds, type SpanTotal } from '../utils/spanTotals';
 import PauseStrip from './PauseStrip';
 import LineStops from './LineStops';
+import { resultStops } from '../utils/lineStops';
 import SplitPartsBlock, { StopBetweenSizes } from './SplitPartsBlock';
 import { sizeParts, splitParts, stopsBetweenSizes } from '../utils/splitParts';
 import { productionRanks, rankKey } from '../utils/productionRank';
@@ -234,6 +235,7 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
 
   const lang = i18n.resolvedLanguage ?? 'it';
   const isProfiles = mode === 'profiles';
+  const stops = resultStops(result);
   const units = {
     day: t('units.day'),
     hour: t('units.hour'),
@@ -756,9 +758,7 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
           value={formatDuration(result.totalDurationMinutes, units)}
           note={
             // When the line stands still in it (the pauses are part of the work).
-            result.stops && result.stops.length > 0 && (
-              <LineStops stops={result.stops} />
-            )
+            stops.length > 0 && <LineStops stops={stops} />
           }
         />
         <SummaryItem

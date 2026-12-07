@@ -42,20 +42,20 @@ interface Props {
   orders: FormValues['orders'];
   gapMode?: GapMode;
   onCancel: () => void;
-  /** The blocks by position (old indexes, in the new order; a block left empty
-   *  goes with its pause), the new orders still waiting under them, and what
-   *  each order now in another block takes over from it. */
-  onApply: (
-    blocks: number[][],
-    free: number[],
-    moved: Map<number, BlockParams>
-  ) => void;
+  /** «Applica»: the blocks by position (old indexes, in the new order; a
+   *  block left empty goes with its pause), the new orders still waiting under
+   *  them, and what each order now in another block takes over from it —
+   *  null: nothing moved (what's `pending` kept). */
+  onApply: (layout: Layout | null) => void;
   /** «+» under a block: a new order at its end, made in the form's own card
    *  (`block`: the form's block once what's moved here is applied — passed
    *  along, null when nothing was). */
   onAdd: (block: number, layout: Layout | null) => void;
-  /** The order just made that way (its id): marked «Nuovo», in sight. */
-  made?: string;
+  /** The orders made that way (their ids): marked «Nuovo», the last in sight. */
+  made?: string[];
+  /** Something done to the form from here already (an order made): «Applica»
+   *  on, to keep it. */
+  pending?: boolean;
 }
 
 /** What «Applica» passes on. */
@@ -112,6 +112,7 @@ export default function LayoutEditor({
   onApply,
   onAdd,
   made,
+  pending,
 }: Props) {
   'use no memo';
   const { t, i18n } = useTranslation();
@@ -311,7 +312,7 @@ export default function LayoutEditor({
     const sizes =
       !o.useTotalLength && o.sizes?.length ? sizesLine(o.sizes) : sizesText(o);
     const takes = moved.get(i);
-    const isMade = !!made && o.id === made;
+    const isMade = !!made?.includes(o.id);
     const arrow = (dir: -1 | 1) => {
       const step = stepOf(group, idx, dir);
       const title = step?.block
@@ -340,7 +341,7 @@ export default function LayoutEditor({
             <li
               ref={node => {
                 setNodeRef(node);
-                if (isMade) madeRef.current = node;
+                if (isMade && o.id === made?.at(-1)) madeRef.current = node;
               }}
               style={style}
               className={`flex items-center gap-2 rounded-md border bg-white px-2 py-1.5 ${
@@ -540,8 +541,8 @@ export default function LayoutEditor({
         </button>
         <button
           type="button"
-          onClick={() => onApply(...layout())}
-          disabled={!changed}
+          onClick={() => onApply(changed ? layout() : null)}
+          disabled={!changed && !pending}
           className="rounded-md bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
         >
           {t('queue.apply')}

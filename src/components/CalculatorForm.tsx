@@ -159,6 +159,8 @@ interface Props {
   openResultFor?: (orderId: string) => (() => void) | undefined;
   /** Orders to open, coming from their result or brought back. */
   revealOrder?: { ids: string[]; n: number } | null;
+  /** Opens these orders in the form, and brings them on screen. */
+  onRevealOrders?: (ids: string[]) => void;
 }
 
 function CalculatorForm({
@@ -182,6 +184,7 @@ function CalculatorForm({
   activeLoc,
   openResultFor,
   revealOrder,
+  onRevealOrders,
   onPublish,
   onOpenCompany,
   onDeleteCompany,
@@ -492,13 +495,25 @@ function CalculatorForm({
   };
 
   // Recompute in place (no scroll) — after a queue change from the editor / ▶.
-  const recomputeInPlace = () => {
+  // `reveal`: orders then shown in the form (just made in «Organizza»; what
+  // they lack, if anything, shown too).
+  const recomputeInPlace = (reveal: string[] = []) => {
     keepCompletedRef.current = !!hasCompleted;
     stayInPlaceRef.current = true;
-    void methods.handleSubmit(onSubmit, (errs) => {
-      stayInPlaceRef.current = false;
-      onInvalid(errs);
-    })();
+    const show = () => {
+      if (reveal.length) onRevealOrders?.(reveal);
+    };
+    void methods.handleSubmit(
+      (values) => {
+        onSubmit(values);
+        show();
+      },
+      (errs) => {
+        stayInPlaceRef.current = false;
+        show();
+        onInvalid(errs);
+      },
+    )();
   };
 
   // A custom queue points at sizes by a stable uid — give one to any size that
@@ -512,8 +527,9 @@ function CalculatorForm({
   };
 
   // Store a production sequence as the custom queue (or drop it when it's just
-  // the form order), then recompute when the form can be computed.
-  const applyQueue = (seq: SeqStep[]) => {
+  // the form order), then recompute when the form can be computed — or, with
+  // orders just made in «Organizza» (`made`), anyway, those then shown.
+  const applyQueue = (seq: SeqStep[], made: string[] = []) => {
     ensureSizeUids();
     const values = methods.getValues();
     methods.setValue(
@@ -523,7 +539,16 @@ function CalculatorForm({
         : undefined,
       { shouldDirty: true },
     );
-    if (liveSchedule(methods.getValues(), mode)) recomputeInPlace();
+    if (made.length || liveSchedule(methods.getValues(), mode)) {
+      recomputeInPlace(made);
+    }
+  };
+
+  // «Organizza › Disposizione» applied: the same, without the queue.
+  const applyLayout = (made: string[]) => {
+    if (made.length || liveSchedule(methods.getValues(), mode)) {
+      recomputeInPlace(made);
+    }
   };
 
   // ▶ "Senza coda": produce this size next — right after the one in production
@@ -768,6 +793,7 @@ function CalculatorForm({
             openResultFor={openResultFor}
             revealOrder={revealOrder}
             onApplyQueue={readOnly ? undefined : applyQueue}
+            onLayoutApplied={readOnly ? undefined : applyLayout}
           />
           </HaltContext.Provider>
           </TextModeContext.Provider>
