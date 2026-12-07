@@ -32,6 +32,25 @@ export function formatDateParts(
   };
 }
 
+/** Meters as the results show them: whole from 100 m, else up to 2 decimals. */
+export function formatLength(m: number): string {
+  return m >= 100 ? m.toFixed(0) : m.toFixed(2).replace(/\.?0+$/, '');
+}
+
+/** A moment by its weekday — "sabato", "12.12", "11:00" (short: "sab"). */
+export function formatDayParts(
+  date: Date,
+  lang: string,
+  short = false,
+): { day: string; date: string; time: string } {
+  const locale = getDateFnsLocale(lang);
+  return {
+    day: format(date, short ? 'EEE' : 'EEEE', { locale }),
+    date: format(date, 'dd.MM', { locale }),
+    time: format(date, 'HH:mm', { locale }),
+  };
+}
+
 export function formatShortDateTime(date: Date, lang: string): string {
   return format(date, 'dd.MM.yyyy HH:mm', { locale: getDateFnsLocale(lang) });
 }

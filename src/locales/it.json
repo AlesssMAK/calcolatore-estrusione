@@ -192,7 +192,14 @@
     "pausePassed": "Data già superata: qui si arriva dopo, la produzione continua senza fermo.",
     "sizePause": "Fermo dopo la misura",
     "sizePauseOn": "Fermo dopo questa misura",
-    "sizePauseOff": "Togli il fermo dopo questa misura"
+    "sizePauseOff": "Togli il fermo dopo questa misura",
+    "split": {
+      "title": "In {{n}} parti:",
+      "first": "{{qty}} fino a {{when}}",
+      "middle": "{{qty}} {{from}} – {{to}}",
+      "last": "{{qty}} da {{when}}",
+      "when": "{{day}} {{date}} {{time}}"
+    }
   },
   "actions": {
     "calculate": "Calcola",
@@ -293,6 +300,16 @@
     },
     "splitParts": "Diviso in {{n}} parti",
     "part": "Parte {{n}}",
+    "split": {
+      "start": "Inizio",
+      "stops": "Si ferma",
+      "made": "In questa parte",
+      "resumes": "Riparte",
+      "left": "Da produrre",
+      "end": "Fine",
+      "idle": "Fermo {{time}}",
+      "when": "{{day}} {{date}} alle {{time}}"
+    },
     "timePerItem": {
       "sheets": "Tempo per Lastra",
       "profiles": "Tempo per Profilo"

@@ -6,9 +6,12 @@ import type {
 } from '../types';
 import {
   formatDateTime,
+  formatDayParts,
   formatDuration,
+  formatLength,
   formatShortDateTime,
 } from '../utils/format';
+import { splitParts } from '../utils/splitParts';
 import { calculateTotalProfiles, orderSizeList } from '../utils/calculator';
 import { pauseColorHex } from './pauseReasons';
 
@@ -41,9 +44,6 @@ const AMBER_BG: RGB = [255, 251, 235];
 const AMBER_BORDER: RGB = [253, 224, 156];
 const AMBER_INK: RGB = [180, 120, 20];
 const SIZE_BG: RGB = [252, 244, 246];
-
-const formatLength = (m: number): string =>
-  m >= 100 ? m.toFixed(0) : m.toFixed(2).replace(/\.?0+$/, '');
 
 function sizeSuffix(row: ScheduledOrder): string | null {
   if (row.order.useTotalLength) return null;
@@ -346,19 +346,38 @@ export async function buildResultPdfBlob(
 
     if (row.gapAfterMin > 0) model.pause = pauseOf(row);
 
-    if (row.segments && row.segments.length > 1) {
-      model.segTitle = t('results.splitParts', { n: row.segments.length });
+    const split = splitParts(row, mode);
+    if (split) {
+      model.segTitle = t('results.splitParts', { n: split.length });
       const unitLower = (
         isProfiles ? t('results.col.profiles') : t('results.col.sheets')
       ).toLowerCase();
-      model.parts = row.segments.map((seg, sIdx) => ({
-        left: t('results.part', { n: sIdx + 1 }),
-        right: dur(seg.minutes),
-        dates: `${formatShortDateTime(seg.start, lang)} – ${formatShortDateTime(seg.end, lang)}`,
-        qty:
-          `${formatLength(seg.metersM)} m` +
-          (seg.pieces != null ? ` · ${seg.pieces} ${unitLower}` : ''),
-      }));
+      const qty = (m: number, n?: number) =>
+        `${formatLength(m)} m` + (n != null ? ` · ${n} ${unitLower}` : '');
+      const when = (d: Date) => {
+        const p = formatDayParts(d, lang, true);
+        return `${p.day} ${p.date} ${p.time}`;
+      };
+      model.parts = split.map((p, k) => {
+        const first = k === 0;
+        const last = k === split.length - 1;
+        const sizes =
+          p.sizes && p.sizes.length > 0
+            ? ` (${p.sizes.map(x => `${x.pieces} × ${x.length}`).join(', ')})`
+            : '';
+        return {
+          left: t('results.part', { n: k + 1 }),
+          right: dur(p.minutes),
+          // "Riparte lun 14.12 10:00 → Fine lun 14.12 21:40"
+          dates:
+            `${t(first ? 'results.split.start' : 'results.split.resumes')} ${when(p.start)} → ` +
+            `${t(last ? 'results.split.end' : 'results.split.stops')} ${when(p.end)}`,
+          qty: first
+            ? `${t('results.split.made')}: ${qty(p.metersM, p.pieces)}${sizes}`
+            : `${t('results.split.left')}: ${qty(p.leftM, p.leftPieces)}` +
+              (last ? sizes : ` · ${t('results.split.made')}: ${qty(p.metersM, p.pieces)}${sizes}`),
+        };
+      });
     }
 
     if (row.sizeDetails && multiSize) {
