@@ -45,16 +45,16 @@ export function markLaunchDone(): void {
 }
 
 // A calc picked on the Produzione page, for the calculator to open as it
-// mounts (in memory: it's the same page load) — found with «Cerca»: on its
-// orders that matched (`reveal`). Kept a moment, so a mount run twice
-// (React's dev StrictMode) still finds it.
+// mounts (in memory: it's the same page load) — found with «Cerca»: straight
+// on its orders that matched (`reveal`; none: by its name). Kept a moment,
+// so a mount run twice (React's dev StrictMode) still finds it.
 interface PendingOpen {
   calc: CompanyCalc;
-  reveal: string[];
+  reveal?: string[];
 }
 let pendingOpen: PendingOpen | null = null;
 
-export function stashCompanyOpen(calc: CompanyCalc, reveal: string[] = []): void {
+export function stashCompanyOpen(calc: CompanyCalc, reveal?: string[]): void {
   pendingOpen = { calc, reveal };
 }
 

@@ -378,6 +378,20 @@ function CalculatorApp() {
     jumpToFormRef.current = ids;
   };
   const openOrderInForm = (orderId: string) => openOrdersInForm([orderId]);
+  // An order's card in the results — a completed one too (its block opens).
+  const [revealResult, setRevealResult] = useState<{ id: string; n: number } | null>(
+    null,
+  );
+  const jumpToResultRef = useRef<string | null>(null);
+  const openResultCard = (orderId: string) => {
+    setRevealResult((r) => ({ id: orderId, n: (r?.n ?? 0) + 1 }));
+    jumpToResultRef.current = orderId;
+  };
+  useLayoutEffect(() => {
+    const id = jumpToResultRef.current;
+    jumpToResultRef.current = null;
+    if (id) revealJump(`[data-result-card="${CSS.escape(id)}"]`);
+  }, [revealResult]);
 
   // «Cerca» (the row of Lastre / Profili): this calc's orders as the form has
   // them now (and its name, for the «Filtri»), and the company's Produzione.
@@ -397,12 +411,20 @@ function CalculatorApp() {
       completed: completedRows.map((r) => r.order),
     });
   };
-  // A calc found in Produzione opens at the top; then its orders that matched
-  // open in the form (two frames: after its own scroll to the top).
+  // A calc found in Produzione opens (no window over it), then straight on its
+  // orders that matched: in the form, or — made already — in the results
+  // (two frames: after its own scroll to the top).
   const revealAfterOpen = (ids: string[]) => {
     if (ids.length === 0) return;
     window.requestAnimationFrame(() =>
-      window.requestAnimationFrame(() => openOrdersInForm(ids)),
+      window.requestAnimationFrame(() => {
+        const inForm = new Set(
+          (getFormValuesRef.current?.().orders ?? []).map((o) => o.id),
+        );
+        const form = ids.filter((id) => inForm.has(id));
+        if (form.length > 0) openOrdersInForm(form);
+        else openResultCard(ids[0]);
+      }),
     );
   };
   useLayoutEffect(() => {
@@ -885,7 +907,12 @@ function CalculatorApp() {
 
   // Open a saved calc, then (if it's a synced document) pull the latest in the
   // background and re-open if a newer version exists.
-  const onRestore = (entry: SavedCalculation) => {
+  const onRestore = (
+    entry: SavedCalculation,
+    /** Its order in production shown in a window (not when opened on an
+     *  order found with «Cerca»). */
+    modal = true,
+  ) => {
     // Piramide results waiting for orders of this calc (opened from them, then
     // "Calcola Distribuzione") land in those orders now, and the calc is
     // recomputed + saved at once — which also pushes it to the shared doc, so
@@ -902,10 +929,10 @@ function CalculatorApp() {
       setMountState('recompute');
       return;
     }
-    doRestore(entry, true);
+    doRestore(entry, modal);
     if (entry.sync) {
       void syncPull(entry).then((updated) => {
-        if (updated) doRestore(updated);
+        if (updated) doRestore(updated, false, modal);
       });
     }
   };
@@ -1056,7 +1083,7 @@ function CalculatorApp() {
   // Open a company-published result: save it locally (shared-<id> slot) bound as
   // a synced doc (editable without a token when the company published it so),
   // then open it like any restore (advance-to-now + modal).
-  const openCompanyCalc = (c: CompanyCalc) => {
+  const openCompanyCalc = (c: CompanyCalc, modal = true) => {
     const p = c.payload;
     const label = p.label ?? deriveLabel(p.result);
     // If a local entry is already bound to this shared row (a member's copy of
@@ -1073,21 +1100,24 @@ function CalculatorApp() {
         existing.id,
         { version: c.version, payload: p, seenAt: Date.now() },
       );
-      onRestore({
-        id: `live-${c.id}`,
-        ts: Date.now(),
-        label,
-        result: p.result,
-        values: p.values,
-        snapshot: p.snapshot,
-        completedRows: p.completedRows,
-        sync: {
-          ...existing.sync,
-          version: c.version,
-          companyEditable: c.isEditable,
-          live: true,
+      onRestore(
+        {
+          id: `live-${c.id}`,
+          ts: Date.now(),
+          label,
+          result: p.result,
+          values: p.values,
+          snapshot: p.snapshot,
+          completedRows: p.completedRows,
+          sync: {
+            ...existing.sync,
+            version: c.version,
+            companyEditable: c.isEditable,
+            live: true,
+          },
         },
-      });
+        modal,
+      );
       return;
     }
     const savedId = existing?.id ?? `shared-${c.id}`;
@@ -1127,16 +1157,19 @@ function CalculatorApp() {
         removeCalculation(savedId, settings.savedRetentionDays);
         setSavedRefreshKey((k) => k + 1);
       }
-      onRestore({
-        id: savedId,
-        ts: Date.now(),
-        label,
-        result: p.result,
-        values: p.values,
-        snapshot: p.snapshot,
-        completedRows: p.completedRows,
-        sync,
-      });
+      onRestore(
+        {
+          id: savedId,
+          ts: Date.now(),
+          label,
+          result: p.result,
+          values: p.values,
+          snapshot: p.snapshot,
+          completedRows: p.completedRows,
+          sync,
+        },
+        modal,
+      );
       return;
     }
     let entry: SavedCalculation;
@@ -1166,7 +1199,7 @@ function CalculatorApp() {
         sync,
       };
     }
-    onRestore(entry);
+    onRestore(entry, modal);
   };
 
   // ⏸ / ▶ in the Produzione list: pause a running process (frozen at its state
@@ -1456,11 +1489,12 @@ function CalculatorApp() {
   // opens (with the update applied, see onRestore).
   useEffect(() => {
     // A calc picked on the Produzione page: open it as from the 🏭 list
-    // (found with «Cerca» there: then on its orders that matched).
+    // (found with «Cerca» there: straight on its orders that matched).
     const fromProduction = takeCompanyOpen();
     if (fromProduction) {
-      openCompanyCalc(fromProduction.calc);
-      revealAfterOpen(fromProduction.reveal);
+      const { calc, reveal } = fromProduction;
+      openCompanyCalc(calc, !reveal);
+      if (reveal) revealAfterOpen(reveal);
       return;
     }
     const openId = popOpenSaved();
@@ -1767,6 +1801,7 @@ function CalculatorApp() {
                     : undefined
                 }
                 onOpenOrder={openOrderInForm}
+                reveal={revealResult}
                 // The size in production (a tracked calc): the only one that
                 // shows what's made of it. (activeLoc counts in result.rows —
                 // the completed ones aren't there.)
@@ -1790,17 +1825,12 @@ function CalculatorApp() {
           companyCode={isSupabaseConfigured && company ? company.code : null}
           onOpenOrder={(id, completed) => {
             setSearch(null);
-            if (!completed) {
-              openOrderInForm(id);
-              return;
-            }
-            window.requestAnimationFrame(() =>
-              revealJump(`[data-result-order="${CSS.escape(id)}"]`),
-            );
+            if (completed) openResultCard(id);
+            else openOrderInForm(id);
           }}
           onOpenCompany={(calc, ids) => {
             setSearch(null);
-            openCompanyCalc(calc);
+            openCompanyCalc(calc, false);
             revealAfterOpen(ids);
           }}
         />

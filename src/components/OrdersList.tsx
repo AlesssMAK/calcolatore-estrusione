@@ -3234,8 +3234,9 @@ function SizeEndNote({
   );
 }
 
-// Tracked calc: when the whole order will be finished, at the end of its card —
-// on a collapsed card also how long that still takes.
+// Tracked calc: when the order starts (still to come), when the whole of it
+// will be finished, at the end of its card — on a collapsed card also how
+// long that still takes.
 function OrderEndNote({
   idx,
   t,
@@ -3250,12 +3251,31 @@ function OrderEndNote({
   const result = useTrackedResult();
   const { control } = useFormContext<FormValues>();
   const orderId = useWatch({ control, name: `orders.${idx}.id` });
+  const [now] = useState(() => Date.now());
   const row = rowForOrder(result, orderId);
   if (!row || row.remainingMinutes < 0.5) return null;
-  const end = formatDateParts(row.end, i18n.resolvedLanguage ?? 'it');
+  const lang = i18n.resolvedLanguage ?? 'it';
+  const end = formatDateParts(row.end, lang);
+  // Not on the line yet: when it starts (again, when some of it is made).
+  const start = row.start.getTime() > now ? formatDateParts(row.start, lang) : null;
+  const begun =
+    (row.producedLengthM ?? 0) > 0 ||
+    (row.producedSheets ?? 0) > 0 ||
+    (row.producedProfiles ?? 0) > 0;
   return (
     // One line each, whatever the screen: the type gives way on a narrow one.
     <div className="mt-2 space-y-0.5 border-t border-neutral-200 pt-2 text-[clamp(10px,3vw,12px)] whitespace-nowrap">
+      {start && (
+        <p className="flex items-baseline justify-between gap-x-2">
+          <span className="tracking-wide text-ink-soft uppercase">
+            {t(begun ? 'orders.orderResumes' : 'orders.orderStarts')}
+          </span>
+          <span className="flex gap-x-1.5">
+            <span>{start.date}</span>
+            <span>{start.time}</span>
+          </span>
+        </p>
+      )}
       <p className="flex items-baseline justify-between gap-x-2">
         <span className="tracking-wide text-ink-soft uppercase">
           {t('orders.orderEnds')}

@@ -180,6 +180,8 @@
     "stopActive": "Stop Production",
     "reorder": "Drag to reorder",
     "sizeEnds": "Ends",
+    "orderStarts": "Order starts",
+    "orderResumes": "Restarts",
     "orderEnds": "Order ends",
     "groupEnds": "Group ends",
     "blockEnds": "Block ends",
