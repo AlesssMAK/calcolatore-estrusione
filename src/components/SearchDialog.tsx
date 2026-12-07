@@ -35,6 +35,8 @@ interface Props {
   /** The company's code: its Produzione list is searched too. */
   companyCode: string | null;
   onOpenOrder?: (orderId: string, completed: boolean) => void;
+  /** A calc found in Produzione: opened on the orders that matched (those
+   *  in its form first; none — found by its name). */
   onOpenCompany: (calc: CompanyCalc, orderIds: string[]) => void;
 }
 
@@ -228,9 +230,12 @@ export default function SearchDialog({
     found.inForm.length + found.completed.length + found.inCompany.length ===
       0 &&
     (!companyCode || company !== null);
-  /** The ids to open in the form of a calc found (its completed ones aren't). */
-  const formIds = (orders: SearchableOrder[], form: Set<SearchableOrder>) =>
-    orders.flatMap(o => (form.has(o) && o.id ? [o.id] : []));
+  /** The orders of a calc found to open it on: in its form first, then the
+   *  completed ones. */
+  const foundIds = (orders: SearchableOrder[], form: Set<SearchableOrder>) =>
+    [...orders.filter(o => form.has(o)), ...orders.filter(o => !form.has(o))].flatMap(
+      o => (o.id ? [o.id] : [])
+    );
 
   return createPortal(
     // Phones: full screen, the field on top; sm+: a centred card.
@@ -372,7 +377,7 @@ export default function SearchDialog({
                           }
                           lines={orders.slice(0, 3).map(orderLine)}
                           onClick={() =>
-                            onOpenCompany(calc, formIds(orders, form))
+                            onOpenCompany(calc, foundIds(orders, form))
                           }
                         />
                       ))

@@ -180,6 +180,8 @@
     "stopActive": "Ferma Produzione",
     "reorder": "Trascina per spostare",
     "sizeEnds": "Fine",
+    "orderStarts": "Inizio ordine",
+    "orderResumes": "Riparte",
     "orderEnds": "Fine ordine",
     "groupEnds": "Fine gruppo",
     "blockEnds": "Fine blocco",

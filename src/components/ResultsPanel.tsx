@@ -96,9 +96,12 @@ interface Props {
   /** A tracked calc: the size in production. Only it shows what's made of it
    *  and its times per pallet — not every size of its order. */
   active?: { orderId: string; sizeIdx: number } | null;
+  /** An order's card to show (found with «Cerca»): a completed one's block
+   *  opens for it. */
+  reveal?: { id: string; n: number } | null;
 }
 
-function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) {
+function ResultsPanel({ result, mode, onComplete, onOpenOrder, active, reveal }: Props) {
   const { t, i18n } = useTranslation();
   // A size's produced block / per-pallet times: in a tracked calc only the
   // size in production's (else every size's, as entered).
@@ -148,6 +151,14 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
     () => result.rows.length > 0 && result.rows.every(isRowDone),
   );
   const doneCount = result.rows.filter(isRowDone).length;
+  // Asked to show a completed order: its block opens (before the jump to it).
+  const [revealSeen, setRevealSeen] = useState(reveal?.n);
+  if (reveal && reveal.n !== revealSeen) {
+    setRevealSeen(reveal.n);
+    if (result.rows.some((r) => r.order.id === reveal.id && isRowDone(r))) {
+      setShowCompleted(true);
+    }
+  }
   const sectionRef = useRef<HTMLElement>(null);
   const [now] = useState(() => new Date());
   // The pause after a row (closing its block). Under a folded completed order
@@ -343,6 +354,7 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
     const card = (
       <li
         data-result-order={jumpId}
+        data-result-card={row.order.id}
         title={jumpId ? t('results.openOrder') : undefined}
         className={`rounded-lg border p-3 ${
           done
