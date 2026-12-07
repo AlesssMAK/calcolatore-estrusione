@@ -4,7 +4,13 @@ import SavedCalculationsButton from './SavedCalculationsButton';
 import CompanyResultsButton from './CompanyResultsButton';
 import type { SavedCalculation } from '../lib/calcHistory';
 import type { CompanyCalc } from '../lib/sharedCalc';
-import { CalcIcon, ResetIcon, ResultsIcon, SaveIcon } from './ActionIcons';
+import {
+  CalcIcon,
+  ResetIcon,
+  ResultsIcon,
+  SaveIcon,
+  SearchIcon,
+} from './ActionIcons';
 import { floatBtnCls, type FloatPlacement } from './floatStyles';
 import { ScrollTopButton } from './ScrollTopButton';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -38,10 +44,12 @@ interface Props {
   onOpenReport?: () => void;
   onToggleCompanyRunning?: (calc: CompanyCalc) => Promise<CompanyCalc | null>;
   onProductionChecked?: () => void;
+  onSearch?: () => void;
 }
 
 /** Pinned, icon-only copy of the form actions (Calcola / Nuovo / Salvati /
- *  Azienda / Risultati — down to the results under the form) + scroll-to-top:
+ *  Azienda / Cerca / Risultati — down to the results under the form) +
+ *  scroll-to-top:
  *  a bottom bar on phones, a vertical rail on the right on wider screens. */
 function FloatingActions({
   visible,
@@ -61,6 +69,7 @@ function FloatingActions({
   onOpenReport,
   onToggleCompanyRunning,
   onProductionChecked,
+  onSearch,
 }: Props) {
   const { t } = useTranslation();
   const isPhone = useMediaQuery('(max-width: 639px)');
@@ -74,7 +83,9 @@ function FloatingActions({
       className={`no-print pointer-events-none fixed z-40 flex gap-2 transition duration-200 ${
         p === 'bar'
           ? // Transparent row — just the buttons, centered; no backing strip.
-            'inset-x-0 bottom-0 justify-center px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+            // Centred left of the scroll-to-top (pinned at the right): up to
+            // 6 of them beside it, down to a 320px phone.
+            'inset-x-0 bottom-0 justify-center pt-2 pr-[3.75rem] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-3'
           : 'right-3 bottom-4 flex-col justify-end'
       }`}
     >
@@ -83,8 +94,8 @@ function FloatingActions({
         inert={!visible}
         // Menus elsewhere keep clear of the pinned phone bar (useMenuPlacement).
         data-float-bar={p === 'bar' ? '' : undefined}
-        className={`flex gap-2 transition-opacity duration-200 ${
-          p === 'bar' ? '' : 'flex-col'
+        className={`flex transition-opacity duration-200 ${
+          p === 'bar' ? 'gap-1.5 min-[360px]:gap-2' : 'flex-col gap-2'
         } ${
           visible
             ? 'pointer-events-auto opacity-100'
@@ -144,6 +155,17 @@ function FloatingActions({
             onOpenReport={onOpenReport}
             onToggleRunning={onToggleCompanyRunning}
           />
+        )}
+        {onSearch && (
+          <button
+            type="button"
+            onClick={onSearch}
+            title={t('search.open')}
+            aria-label={t('search.open')}
+            className={floatBtnCls()}
+          >
+            <SearchIcon />
+          </button>
         )}
         {onOpenResults && (
           <button

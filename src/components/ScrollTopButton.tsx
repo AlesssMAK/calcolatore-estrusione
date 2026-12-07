@@ -50,7 +50,7 @@ export function ScrollTopButton({ placement: p }: { placement: FloatPlacement })
       aria-label={t('actions.scrollTop')}
       tabIndex={scrolled ? undefined : -1}
       style={{ ['--fill' as string]: String(fillScale * 0.9) }}
-      className={`group flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border-2 border-brand-600 bg-white/20 backdrop-blur-sm transition duration-200 focus-visible:shadow-[0_0_0_3px_rgba(200,16,46,0.25)] focus-visible:outline-none active:bg-brand-600 ${
+      className={`group flex h-9 w-9 shrink-0 min-[360px]:h-10 min-[360px]:w-10 items-center justify-center overflow-hidden rounded-md border-2 border-brand-600 bg-white/20 backdrop-blur-sm transition duration-200 focus-visible:shadow-[0_0_0_3px_rgba(200,16,46,0.25)] focus-visible:outline-none active:bg-brand-600 ${
         p === 'rail'
           ? 'relative mt-4'
           : 'absolute right-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))]'
