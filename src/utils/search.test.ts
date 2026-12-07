@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildQuery,
   matchCalc,
+  matchOrder,
   matchesAll,
   normalizeText,
   orderHaystack,
@@ -67,7 +69,7 @@ describe('a calc', () => {
   };
 
   it('its matching orders', () => {
-    expect(matchCalc('Akra 07.12', [onda, other], searchWords('onda'))).toEqual(
+    expect(matchCalc('Akra 07.12', [onda, other], buildQuery('onda')!)).toEqual(
       {
         orders: [onda],
         byName: false,
@@ -77,19 +79,66 @@ describe('a calc', () => {
 
   it('its name counts for each order', () => {
     expect(
-      matchCalc('Akra 07.12', [onda, other], searchWords('akra liscia'))?.orders
+      matchCalc('Akra 07.12', [onda, other], buildQuery('akra liscia')!)?.orders
     ).toEqual([other]);
   });
 
   it('its name alone: the calc, no order shown', () => {
-    expect(matchCalc('Akra 07.12', [onda], searchWords('akra'))).toEqual({
+    expect(matchCalc('Akra 07.12', [onda], buildQuery('akra')!)).toEqual({
       orders: [],
       byName: true,
     });
-    expect(matchCalc('Akra 07.12', [], searchWords('akra'))).toEqual({
+    expect(matchCalc('Akra 07.12', [], buildQuery('akra')!)).toEqual({
       orders: [],
       byName: true,
     });
-    expect(matchCalc('Akra', [onda], searchWords('bianca'))).toBeNull();
+    expect(matchCalc('Akra', [onda], buildQuery('bianca')!)).toBeNull();
+  });
+});
+
+describe('the filters (each in its own field)', () => {
+  const liscia = {
+    id: 'o3',
+    orderNumber: '2500',
+    productName: 'Liscia',
+    sizes: [{ sheets: 10, length: 1000 }],
+  };
+
+  it('nothing typed: no query', () => {
+    expect(buildQuery('  ', { product: ' ' })).toBeNull();
+    expect(buildQuery('', { size: '2500' })).toEqual({ words: [], fields: { size: ['2500'] } });
+  });
+
+  it('a number in its field only: the order number is not a size', () => {
+    const bySize = buildQuery('', { size: '2500' })!;
+    expect(matchOrder(onda, bySize)).toBe(true);
+    expect(matchOrder(liscia, bySize)).toBe(false);
+    const byNumber = buildQuery('', { orderNumber: '2500' })!;
+    expect(matchOrder(onda, byNumber)).toBe(false);
+    expect(matchOrder(liscia, byNumber)).toBe(true);
+    expect(matchOrder(onda, buildQuery('', { size: '200x2500' })!)).toBe(true);
+  });
+
+  it('filters and the main words together', () => {
+    const q = buildQuery('2016', { product: 'ond' })!;
+    expect(matchOrder(onda, q)).toBe(true);
+    expect(matchOrder(onda, buildQuery('2017', { product: 'ond' })!)).toBe(false);
+    expect(matchOrder(liscia, buildQuery('', { product: 'ond' })!)).toBe(false);
+  });
+
+  it('the calc name: the calc whole, or its orders that match the rest', () => {
+    expect(matchCalc('Akra 07.12', [onda, liscia], buildQuery('', { calc: 'akra' })!)).toEqual({
+      orders: [],
+      byName: true,
+    });
+    expect(matchCalc('Akra 07.12', [onda, liscia], buildQuery('', { calc: 'akra', product: 'lisc' })!)).toEqual({
+      orders: [liscia],
+      byName: false,
+    });
+    expect(matchCalc('Bianca', [onda], buildQuery('onda', { calc: 'akra' })!)).toBeNull();
+    // the calc open: its name for the filter, not for the main words
+    expect(matchOrder(onda, buildQuery('', { calc: 'akra' })!, 'Akra')).toBe(true);
+    expect(matchOrder(onda, buildQuery('akra')!, 'Akra')).toBe(false);
+    expect(matchOrder(onda, buildQuery('akra')!, 'Akra', true)).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 // «Cerca» (the row of Lastre / Profili): what a calc and its orders are found
 // by — the order number, the product, the sizes, the calc's name — matched by
-// every word typed, anywhere in it, case and accents ignored.
+// every word typed, anywhere in it, case and accents ignored; or, with the
+// «Filtri», each in its own field.
 
 /** Lowercase, no accents, "×" as "x": what's typed and what's searched alike. */
 export function normalizeText(text: string): string {
@@ -63,17 +64,78 @@ export function orderHaystack(o: SearchableOrder): string {
   );
 }
 
+/** The fields a search can be narrowed to («Filtri»): each looks only at its
+ *  own — an order's number, its product, its sizes, the calc's name. */
+export type SearchField = 'orderNumber' | 'product' | 'size' | 'calc';
+export const SEARCH_FIELDS: SearchField[] = ['orderNumber', 'product', 'size', 'calc'];
+
+/** What's looked for: the words of the main field (anywhere), and each
+ *  field's own words (all of them in that field). */
+export interface SearchQuery {
+  words: string[];
+  fields: Partial<Record<SearchField, string[]>>;
+}
+
+/** The query from the main field and the filters; null: nothing typed. */
+export function buildQuery(
+  text: string,
+  fields: Partial<Record<SearchField, string>> = {}
+): SearchQuery | null {
+  const own: SearchQuery['fields'] = {};
+  for (const k of SEARCH_FIELDS) {
+    const w = searchWords(fields[k] ?? '');
+    if (w.length > 0) own[k] = w;
+  }
+  const words = searchWords(text);
+  return words.length > 0 || Object.keys(own).length > 0
+    ? { words, fields: own }
+    : null;
+}
+
+/** Every word in it — none asked: anything goes. */
+const holds = (haystack: string, words: string[] | undefined) =>
+  !words || words.every(w => haystack.includes(w));
+
+const sizesHaystack = (o: SearchableOrder) => {
+  const sizes = sizesText(o);
+  return normalizeText(`${sizes} ${sizes.replace(/ × /g, 'x')}`);
+};
+
+/**
+ * An order of the calc named `calcName` matches: each filter in its own field,
+ * the main words anywhere in the order — and in the calc's name too, with
+ * `nameInWords` (a calc found among others, not the one open).
+ */
+export function matchOrder(
+  o: SearchableOrder,
+  q: SearchQuery,
+  calcName = '',
+  nameInWords = false
+): boolean {
+  const name = normalizeText(calcName);
+  return (
+    holds(name, q.fields.calc) &&
+    holds(normalizeText(o.orderNumber ?? ''), q.fields.orderNumber) &&
+    holds(normalizeText(o.productName ?? ''), q.fields.product) &&
+    holds(sizesHaystack(o), q.fields.size) &&
+    (q.words.length === 0 ||
+      holds(`${nameInWords ? name : ''} ${orderHaystack(o)}`, q.words))
+  );
+}
+
 /** How a calc matches: by its name alone (all of it — no order shown), or by
  *  the orders that match (its name counting for each of them). Null: no match. */
 export function matchCalc<T extends SearchableOrder>(
   label: string,
   orders: T[],
-  words: string[]
+  q: SearchQuery
 ): { orders: T[]; byName: boolean } | null {
   const name = normalizeText(label);
-  if (matchesAll(name, words)) return { orders: [], byName: true };
-  const hits = orders.filter(o =>
-    matchesAll(`${name} ${orderHaystack(o)}`, words)
-  );
+  if (!holds(name, q.fields.calc)) return null;
+  const byOrder = q.fields.orderNumber || q.fields.product || q.fields.size;
+  if (!byOrder && (q.words.length === 0 || matchesAll(name, q.words))) {
+    return { orders: [], byName: true };
+  }
+  const hits = orders.filter(o => matchOrder(o, q, label, true));
   return hits.length > 0 ? { orders: hits, byName: false } : null;
 }

@@ -19,7 +19,21 @@
     "placeholder": "Order number, product, size…",
     "current": "In this calculation",
     "production": "Production",
-    "hint": "Type an order number, a product or a size (e.g. 2500 or 200x2500).",
+    "hint": "Type an order number, a product or a size (e.g. 2500 or 200x2500). With «Filters» you search one field only.",
+    "filters": "Filters",
+    "clearFilters": "Clear Filters",
+    "fields": {
+      "orderNumber": "Order Number",
+      "product": "Product",
+      "size": "Size",
+      "calc": "Calculation Name"
+    },
+    "examples": {
+      "orderNumber": "e.g. 2016",
+      "product": "e.g. Onda",
+      "size": "e.g. 200x2500",
+      "calc": "e.g. Akra"
+    },
     "none": "No results.",
     "done": "Completed",
     "loading": "Loading…",

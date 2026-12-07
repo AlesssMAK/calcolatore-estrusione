@@ -8,11 +8,12 @@ import { deriveLabel } from '../lib/calcHistory';
 import { loadCompanyCalcs, type CompanyCalc } from '../lib/sharedCalc';
 import { isFinished } from '../utils/companyReport';
 import {
+  SEARCH_FIELDS,
+  buildQuery,
   matchCalc,
-  matchesAll,
-  orderHaystack,
-  searchWords,
+  matchOrder,
   sizesText,
+  type SearchField,
   type SearchableOrder,
 } from '../utils/search';
 
@@ -23,8 +24,9 @@ type Order = SearchableOrder & { id: string };
 
 interface Props {
   onClose: () => void;
-  /** This calc: the orders in the form, and the ones already completed. */
-  current: { orders: Order[]; completed: Order[] };
+  /** This calc: its name, the orders in the form, and the ones already
+   *  completed. */
+  current: { label: string; orders: Order[]; completed: Order[] };
   /** The company's code: its Produzione list is searched too. */
   companyCode: string | null;
   onOpenOrder: (orderId: string, completed: boolean) => void;
@@ -101,9 +103,43 @@ function Row({
   );
 }
 
+/** «Filtri»: a field each, with an example. */
+function FilterField({
+  label,
+  placeholder,
+  value,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-0.5 block truncate text-[11px] font-medium text-ink-soft sm:text-xs">
+        {label}
+      </span>
+      {/* 16px on a phone: an iPhone zooms the page on anything smaller. */}
+      <input
+        type="search"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        className="h-9 w-full min-w-0 rounded-md border border-neutral-300 bg-white px-2 text-base text-ink shadow-sm focus:border-brand-600 focus:ring-2 focus:ring-brand-200 focus:outline-none sm:text-sm"
+      />
+    </label>
+  );
+}
+
 /**
  * «Cerca»: what's typed — an order number, a product, a size (2500, 200x2500),
- * a calc's name — in this calc and in the company's Produzione.
+ * a calc's name — in this calc and in the company's Produzione. «Filtri»
+ * narrow it: each field looks only at its own (an order number that is not a
+ * size), together with the main words.
  * A tap opens it: the order in the form (or its result, when completed), or
  * the calc found, on its orders that matched.
  */
@@ -116,6 +152,11 @@ export default function SearchDialog({
 }: Props) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<Partial<Record<SearchField, string>>>(
+    {}
+  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilters = SEARCH_FIELDS.filter(k => filters[k]?.trim()).length;
   const [company, setCompany] = useState<CompanyCalc[] | null>(null);
   const [now] = useState(() => new Date());
 
@@ -143,24 +184,22 @@ export default function SearchDialog({
     };
   }, [companyCode]);
 
-  const words = searchWords(query);
   const found = useMemo(() => {
-    if (words.length === 0) return null;
-    const hit = (o: SearchableOrder) => matchesAll(orderHaystack(o), words);
+    const q = buildQuery(query, filters);
+    if (!q) return null;
+    const hit = (o: SearchableOrder) => matchOrder(o, q, current.label);
     const inForm = current.orders.filter(hit).slice(0, MAX);
     const completed = current.completed.filter(hit).slice(0, MAX);
     const inCompany = (company ?? [])
       .flatMap(calc => {
         const p = calc.payload;
         const { all, inForm: form } = calcOrders(p.values, p.completedRows);
-        const m = matchCalc(p.label ?? deriveLabel(p.result), all, words);
+        const m = matchCalc(p.label ?? deriveLabel(p.result), all, q);
         return m ? [{ calc, orders: m.orders, form }] : [];
       })
       .slice(0, MAX);
     return { inForm, completed, inCompany };
-    // (words: from query)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, current, company]);
+  }, [query, filters, current, company]);
 
   const nothing =
     found &&
@@ -207,6 +246,48 @@ export default function SearchDialog({
           >
             <CloseIcon className="h-5 w-5" />
           </BareButton>
+        </div>
+
+        {/* «Filtri»: each field on its own, with the words above. */}
+        <div className="border-b border-neutral-200 bg-white px-3 pb-2">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(o => !o)}
+              aria-expanded={filtersOpen}
+              className="flex items-center gap-1 py-1 text-xs font-medium text-ink-soft transition hover:text-ink sm:text-sm"
+            >
+              <span aria-hidden>{filtersOpen ? '▾' : '▸'}</span>
+              {t('search.filters')}
+              {activeFilters > 0 && (
+                <span className="ml-1 rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold text-white">
+                  {activeFilters}
+                </span>
+              )}
+            </button>
+            {activeFilters > 0 && (
+              <button
+                type="button"
+                onClick={() => setFilters({})}
+                className="py-1 text-xs font-medium text-brand-700 transition hover:text-brand-800 sm:text-sm"
+              >
+                {t('search.clearFilters')}
+              </button>
+            )}
+          </div>
+          {filtersOpen && (
+            <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-1.5">
+              {SEARCH_FIELDS.map(k => (
+                <FilterField
+                  key={k}
+                  label={t(`search.fields.${k}`)}
+                  placeholder={t(`search.examples.${k}`)}
+                  value={filters[k] ?? ''}
+                  onChange={v => setFilters(f => ({ ...f, [k]: v }))}
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
