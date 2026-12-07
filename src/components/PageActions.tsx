@@ -6,11 +6,13 @@ import { useFitsInRow } from '../hooks/useFitsInRow';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useCatalog } from '../contexts/CatalogContext';
 import { stashOpenSaved } from '../lib/piramidePending';
+import { stashCompanyOpen } from '../lib/productionView';
 import type { SavedCalculation } from '../lib/calcHistory';
 import { publishSaved, toggleSavedTracking } from '../lib/savedEdit';
 import { isSupabaseConfigured } from '../lib/supabase';
 import SavedCalculationsButton from './SavedCalculationsButton';
-import { CalcIcon, CheckIcon, ProductionIcon } from './ActionIcons';
+import SearchDialog from './SearchDialog';
+import { CalcIcon, CheckIcon, ProductionIcon, SearchIcon } from './ActionIcons';
 import { floatBtnCls, type FloatPlacement } from './floatStyles';
 import { ScrollTopButton } from './ScrollTopButton';
 import { useStartChoice } from '../hooks/useStartChoice';
@@ -20,8 +22,10 @@ const btnCls =
 
 /**
  * The Produzione / Completati pages' buttons, as the form's: back to the
- * calculator, Salvati (a saved calc opens in the calculator) and the other
- * page — in a row when they fit, else a full-width column. While they're out
+ * calculator, Salvati (a saved calc opens in the calculator), the other page
+ * and «Cerca» (the company's Produzione, as in the calculator: a calc found
+ * opens there, on its orders that matched) — in a row when they fit, else a
+ * full-width column. While they're out
  * of view: pinned icons (a bottom bar on a phone, a rail on the right wider)
  * over the scroll-to-top. Salvati as the calculator's: 🔄 and 🏭 per calc too.
  */
@@ -103,6 +107,9 @@ export default function PageActions({
     onPublish: isSupabaseConfigured && company ? onPublish : undefined,
   };
   const toOther = () => navigate(`/${other}${search}`);
+  // «Cerca»: with a company (its Produzione is what's searched here).
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchCode = isSupabaseConfigured && company ? company.code : null;
   const otherLabel = t(other === 'completati' ? 'completed.title' : 'production.title');
   const OtherIcon = other === 'completati' ? CheckIcon : ProductionIcon;
 
@@ -121,6 +128,17 @@ export default function PageActions({
           <OtherIcon className="h-4 w-4" />
           {otherLabel}
         </button>
+        {searchCode && (
+          // (a column: under Salvati, its `order-3`)
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className={`${btnCls} order-4 group-data-row/actions:order-0`}
+          >
+            <SearchIcon className="h-4 w-4" />
+            {t('search.open')}
+          </button>
+        )}
       </div>
 
       {createPortal(
@@ -158,6 +176,17 @@ export default function PageActions({
             >
               <OtherIcon />
             </button>
+            {searchCode && (
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                title={t('search.open')}
+                aria-label={t('search.open')}
+                className={floatBtnCls()}
+              >
+                <SearchIcon />
+              </button>
+            )}
           </div>
           <ScrollTopButton placement={p} />
         </div>,
@@ -165,6 +194,18 @@ export default function PageActions({
       )}
 
       {startChoiceModal}
+
+      {searchOpen && searchCode && (
+        <SearchDialog
+          onClose={() => setSearchOpen(false)}
+          companyCode={searchCode}
+          onOpenCompany={(calc, ids) => {
+            setSearchOpen(false);
+            stashCompanyOpen(calc, ids);
+            navigate(`/${search}`);
+          }}
+        />
+      )}
 
       {notice && (
         <div
