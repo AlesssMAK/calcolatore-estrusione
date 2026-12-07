@@ -259,7 +259,9 @@
     "takes": "Prende dal blocco:",
     "madeBadge": "Nuovo",
     "addOrder": "Aggiungi Ordine",
-    "back": "Torna a Organizza"
+    "newIn": "Nuovo Ordine · Blocco {{n}}",
+    "newOne": "Nuovo Ordine",
+    "addNew": "Aggiungi"
   },
   "results": {
     "title": "Risultato",
