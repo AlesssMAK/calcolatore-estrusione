@@ -19,7 +19,21 @@
     "placeholder": "Numero ordine, prodotto, misura…",
     "current": "In questo calcolo",
     "production": "Produzione",
-    "hint": "Scrivi un numero ordine, un prodotto o una misura (es. 2500 o 200x2500).",
+    "hint": "Scrivi un numero ordine, un prodotto o una misura (es. 2500 o 200x2500). Con «Filtri» cerchi in un campo solo.",
+    "filters": "Filtri",
+    "clearFilters": "Svuota Filtri",
+    "fields": {
+      "orderNumber": "Numero Ordine",
+      "product": "Prodotto",
+      "size": "Misura",
+      "calc": "Nome Calcolo"
+    },
+    "examples": {
+      "orderNumber": "es. 2016",
+      "product": "es. Onda",
+      "size": "es. 200x2500",
+      "calc": "es. Akra"
+    },
     "none": "Nessun risultato.",
     "done": "Completato",
     "loading": "Caricamento…",

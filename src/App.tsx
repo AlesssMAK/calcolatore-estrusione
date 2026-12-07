@@ -347,17 +347,23 @@ function CalculatorApp() {
   const openOrderInForm = (orderId: string) => openOrdersInForm([orderId]);
 
   // «Cerca» (the row of Lastre / Profili): this calc's orders as the form has
-  // them now, and the company's Produzione.
+  // them now (and its name, for the «Filtri»), and the company's Produzione.
   const getFormValuesRef = useRef<(() => FormValues) | null>(null);
   const [search, setSearch] = useState<{
+    label: string;
     orders: FormValues['orders'];
     completed: ScheduledOrder['order'][];
   } | null>(null);
-  const openSearch = () =>
+  const openSearch = () => {
+    const values = getFormValuesRef.current?.();
     setSearch({
-      orders: getFormValuesRef.current?.().orders ?? [],
+      label:
+        values?.settings?.productName?.trim() ||
+        (result ? deriveLabel(result) : ''),
+      orders: values?.orders ?? [],
       completed: completedRows.map((r) => r.order),
     });
+  };
   // A calc found in Produzione opens at the top; then its orders that matched
   // open in the form (two frames: after its own scroll to the top).
   const revealAfterOpen = (ids: string[]) => {
