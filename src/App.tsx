@@ -27,6 +27,7 @@ import CompareModal from './components/CompareModal';
 import type { CalcDiff, CalcVersion } from './utils/calcDiff';
 import { settleDiffs, type DiffSide } from './utils/calcMerge';
 import { revealJump } from './utils/tapToJump';
+import { restamp, type Restamped } from './utils/restamp';
 import { completedTotals } from './utils/completedTotals';
 import {
   ScheduleResultContext,
@@ -320,6 +321,10 @@ function CalculatorApp() {
   }, [editingId]);
   // Whether the form holds changes not saved yet (a pull waits for them).
   const formHasEditsRef = useRef<(() => boolean) | null>(null);
+  // The progress the tracked calc's form was given (opened / last computed)
+  // and the calc it came from: a later "Calcola" takes where it stands by
+  // then for what wasn't changed by hand (see freshen).
+  const stampRef = useRef<{ got: FormValues; source: SavedCalculation } | null>(null);
 
   // Prepend already-completed orders (shown as done) to a result for display.
   const withCompleted = (
@@ -430,6 +435,7 @@ function CalculatorApp() {
     setActiveLoc(null);
     setViewFrozen(false);
     clearRestored();
+    stampRef.current = null;
     setFormKey((k) => k + 1);
   };
 
@@ -446,6 +452,7 @@ function CalculatorApp() {
     setActiveLoc(null);
     setViewFrozen(false);
     clearRestored();
+    stampRef.current = null;
     setFormKey((k) => k + 1);
   };
 
@@ -488,9 +495,32 @@ function CalculatorApp() {
     keepCompleted?: boolean,
     newlyCompleted: ScheduledOrder[] = [],
     computedOn?: ScheduleSnapshot,
+    /** The progress was brought up to now: the form shows it (remounts). */
+    restamped = false,
   ) => {
     clearRestored();
     const frozen = !!values.settings.frozen;
+    const allCompleted =
+      newlyCompleted.length > 0
+        ? [...(keepCompleted ? completedRows : []), ...newlyCompleted]
+        : keepCompleted
+          ? completedRows
+          : [];
+    stampRef.current =
+      fromSaved && !frozen
+        ? {
+            got: values,
+            source: {
+              id: editingId ?? 'form',
+              ts: 0,
+              label: '',
+              result: r,
+              values,
+              snapshot: computedOn,
+              completedRows: allCompleted.length > 0 ? allCompleted : undefined,
+            },
+          }
+        : null;
     setViewFrozen(frozen);
     // While tracking a saved calc, move the collapse to the new active order /
     // size (e.g. after "✓ Completa" the done size folds and the next one opens).
@@ -517,27 +547,23 @@ function CalculatorApp() {
         ...(keepCompleted ? prev : []),
         ...newlyCompleted,
       ]);
-      // Orders were split off → remount the form with only the active ones
-      // (just saved by the submit → no draft).
+    } else if (!keepCompleted) {
+      setCompletedRows([]);
+    }
+    // Orders were split off / the progress brought up to now → remount the
+    // form with what was computed (just saved by the submit → no draft).
+    if (newlyCompleted.length > 0 || restamped) {
       setRestoredValues(values);
       setMountState('saved');
       setFormKey((k) => k + 1);
-    } else if (!keepCompleted) {
-      setCompletedRows([]);
     }
     setResult(r);
     // Push edits to the live shared document if this calc is synced — except
     // the author's original: it changes only here until "Invia a Produzione".
     if (syncMeta && !isOriginal(syncMeta)) {
-      const newCompleted =
-        newlyCompleted.length > 0
-          ? [...(keepCompleted ? completedRows : []), ...newlyCompleted]
-          : keepCompleted
-            ? completedRows
-            : [];
       pushToShared(
         syncMeta,
-        buildPayload(r, values, newCompleted, computedOn),
+        buildPayload(r, values, allCompleted, computedOn),
         editingId,
         true,
       );
@@ -611,6 +637,30 @@ function CalculatorApp() {
   // The *current* effective schedule to advance / recompute a saved calc on.
   const currentScheduleFor = (entry: SavedCalculation): ScheduleSnapshot =>
     currentSchedule(entry, company ? settings : null);
+
+  // Before a "Calcola" of a tracked calc: the form holds the progress it was
+  // given (opened / last computed) — open for long, production went on. What
+  // wasn't changed by hand since takes where it stands now (an advance of the
+  // same calc to now), so the recompute doesn't start that old progress again.
+  const freshen = (values: FormValues): Restamped | null => {
+    const stamp = stampRef.current;
+    if (!stamp || !fromSaved || values.settings.frozen) return null;
+    try {
+      const { source } = stamp;
+      const adv = buildAdvancedCalc(source, new Date(), currentScheduleFor(source));
+      if (!adv) return null;
+      const before = new Set((source.completedRows ?? []).map((r) => r.order.id));
+      return restamp(
+        values,
+        stamp.got,
+        { values: adv.values, done: adv.completedRows.filter((r) => !before.has(r.order.id)) },
+        mode,
+      );
+    } catch (err) {
+      console.error('Failed to bring the progress up to now', err);
+      return null;
+    }
+  };
 
   // A company calc published "view only", opened on a device that can't edit
   // it (no edit token, not editable by the company): read-only view.
@@ -721,6 +771,7 @@ function CalculatorApp() {
       entry.sync && entry.values ? asVersion({ ...entry, values: entry.values }) : null;
     setEditingId(entry.id); // re-Calcola updates this saved entry in place
     const reopened = adv ? adv.values : entry.values;
+    stampRef.current = reopened ? { got: reopened, source: entry } : null;
     setRestoredValues(patch && reopened ? patch(reopened) : reopened);
     if (adv) {
       setResult(adv.result);
@@ -896,6 +947,8 @@ function CalculatorApp() {
     if (!restoredEntry) return;
     clearDraft();
     setShowOriginal(true);
+    // The calc as saved, on purpose: a "Calcola" here takes it as it is.
+    stampRef.current = null;
     setRestoredValues(restoredEntry.values);
     setMountState('saved');
     setResult(restoredEntry.result);
@@ -908,6 +961,9 @@ function CalculatorApp() {
     if (!advancedCalc) return;
     clearDraft();
     setShowOriginal(false);
+    stampRef.current = restoredEntry
+      ? { got: advancedCalc.values, source: restoredEntry }
+      : null;
     setRestoredValues(advancedCalc.values);
     setMountState('saved');
     setResult(advancedCalc.result);
@@ -1578,6 +1634,7 @@ function CalculatorApp() {
             registerHasEdits={(fn) => {
               formHasEditsRef.current = fn;
             }}
+            freshen={freshen}
             openResultFor={openResultFor}
             revealOrder={revealOrder}
             onRevealOrders={openOrdersInForm}
