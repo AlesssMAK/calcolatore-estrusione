@@ -144,6 +144,7 @@ import { useScheduleResult, useTrackedResult } from '../contexts/trackedResult';
 import {
   rowForOrder,
   orderBegun,
+  activeStep,
   orderStart,
   resultNow,
   sizeSplitFor,
@@ -3193,8 +3194,8 @@ function TotalSplitNote({
 }
 
 // Tracked calc (Salvati / Produzione): when this size will be finished — small,
-// blinking while it's on the line — plus the time one sheet / profile takes;
-// still to start: when it starts. Nothing for a fresh calc, a finished size or
+// blinking for the size in production — plus the time one sheet / profile
+// takes; not on the line now: when it starts (again). Nothing for a fresh calc, a finished size or
 // one changed since the last "Calcola".
 function SizeEndNote({
   orderIdx,
@@ -3213,10 +3214,14 @@ function SizeEndNote({
   const { control } = useFormContext<FormValues>();
   const orderId = useWatch({ control, name: `orders.${orderIdx}.id` });
   const size = useWatch({ control, name: `orders.${orderIdx}.sizes.${sizeIdx}` });
-  const timing = sizeTiming(rowForOrder(result, orderId), size, sizeIdx);
-  if (!result || !timing) return null;
+  const row = rowForOrder(result, orderId);
+  const timing = sizeTiming(row, size, sizeIdx);
+  if (!result || !row || !timing) return null;
   const lang = i18n.resolvedLanguage ?? 'it';
   const onLine = timing.start.getTime() <= resultNow(result);
+  // The size in production (framed in the form), even while the line stops.
+  const step = activeStep(result);
+  const live = !!step && result.rows[step.row] === row && step.size === timing.index;
   const units = {
     day: t('units.day'),
     hour: t('units.hour'),
@@ -3232,7 +3237,7 @@ function SizeEndNote({
       )}
       <p className="mt-0.5 text-[11px] text-ink-soft">
         {t('orders.sizeEnds')}{' '}
-        <span className={onLine ? 'num-blink' : 'text-ink'}>
+        <span className={live ? 'num-blink' : 'text-ink'}>
           {formatShortDateTime(timing.end, lang)}
         </span>
         {timing.perItemMin !== undefined && (
@@ -3248,9 +3253,9 @@ function SizeEndNote({
   );
 }
 
-// Tracked calc: when the order starts (still to come), when the whole of it
-// will be finished (blinking while it's on the line), at the end of its card —
-// on a collapsed card also how long that still takes.
+// Tracked calc: when the order starts (not on the line now), when the whole
+// of it will be finished (blinking for the order in production), at the end
+// of its card — on a collapsed card also how long that still takes.
 function OrderEndNote({
   idx,
   t,
@@ -3274,6 +3279,8 @@ function OrderEndNote({
   const onLine = from.getTime() <= resultNow(result);
   const start = onLine ? null : formatDateParts(from, lang);
   const begun = orderBegun(row);
+  const step = activeStep(result);
+  const live = !!step && result.rows[step.row] === row;
   return (
     // One line each, whatever the screen: the type gives way on a narrow one.
     <div className="mt-2 space-y-0.5 border-t border-neutral-200 pt-2 text-[clamp(10px,3vw,12px)] whitespace-nowrap">
@@ -3292,7 +3299,7 @@ function OrderEndNote({
         <span className="tracking-wide text-ink-soft uppercase">
           {t('orders.orderEnds')}
         </span>
-        <span className={`flex gap-x-1.5 ${onLine ? 'num-blink' : ''}`}>
+        <span className={`flex gap-x-1.5 ${live ? 'num-blink' : ''}`}>
           <span>{end.date}</span>
           <span>{end.time}</span>
         </span>
