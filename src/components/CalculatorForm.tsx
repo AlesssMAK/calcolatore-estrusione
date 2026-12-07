@@ -148,9 +148,9 @@ interface Props {
   mountState?: FormMountState;
   /** Remount the form with these values and recompute + save them at once. */
   onRecompute?: (values: FormValues) => void;
-  /** There's a result to look at → "Risultati" is active. */
+  /** There's a result to look at → the pinned "Risultati" is active. */
   hasResult: boolean;
-  /** Down to the results, under the form. */
+  /** Down to the results, under the form (the pinned "Risultati"). */
   onOpenResults: () => void;
   /** "Calcola" saves to Salvati (default). False for a calc kept elsewhere —
    *  the live Produzione version — which is never stored on this device. */
@@ -261,6 +261,19 @@ function CalculatorForm({
     obs.observe(node);
     return () => obs.disconnect();
   }, []);
+  // The results under the form fill the upper half of the screen: the pinned
+  // "Risultati" (the only way down to them) has nothing to do there.
+  const [onResults, setOnResults] = useState(false);
+  useEffect(() => {
+    const node = hasResult ? document.getElementById('results') : null;
+    if (!node) return;
+    const obs = new IntersectionObserver(
+      ([entry]) => setOnResults(entry.isIntersecting),
+      { rootMargin: '0px 0px -50% 0px' },
+    );
+    obs.observe(node);
+    return () => obs.disconnect();
+  }, [hasResult]);
   // The buttons stand in a row only while they all fit at their own width
   // (gap-3); otherwise a full-width column, as on a phone — never squeezed.
   const actionsInRow = useFitsInRow(actionsRef, 12);
@@ -811,16 +824,6 @@ function CalculatorForm({
           >
             ↺ {t('actions.reset')}
           </button>
-          <button
-            type="button"
-            onClick={onOpenResults}
-            disabled={!hasResult}
-            // Last on a phone; first in the row, so Calcola stays at the right.
-            className="order-4 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-ink-soft shadow-sm transition hover:border-brand-500 hover:text-brand-600 disabled:pointer-events-none disabled:opacity-50 group-data-row/actions:order-first group-data-row/actions:w-auto"
-          >
-            <span aria-hidden>📊</span>
-            <span>{t('actions.results')}</span>
-          </button>
         </div>
       </form>
 
@@ -848,7 +851,7 @@ function CalculatorForm({
         calcDisabled={noOrders}
         onAddToSaved={readOnly ? onAddToSaved : undefined}
         onReset={onRequestReset}
-        onOpenResults={onOpenResults}
+        onOpenResults={hasResult && onResults ? undefined : onOpenResults}
         resultsDisabled={!hasResult}
         onRestore={onRestore}
         onToggleTracking={onToggleTracking}

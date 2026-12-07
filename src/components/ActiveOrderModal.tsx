@@ -233,7 +233,6 @@ function ActiveOrderModal({
         </dl>
 
         {onGoToResult && (
-          // As the form's "Risultati" button.
           <button
             type="button"
             onClick={(e) => {
