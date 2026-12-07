@@ -48,12 +48,14 @@ function Tabs({
   const tabs = modes === 'both' ? ALL_TABS : [modes];
 
   return (
-    <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 sm:mb-5">
+    // One line: the tabs left (their auto margin takes the room), the tools
+    // right; too narrow, the tools take a line of their own, centred.
+    <div className="no-print mb-4 flex flex-wrap items-center justify-center gap-2 sm:mb-5">
       {tabs.length > 1 ? (
         <div
           role="tablist"
           aria-label={t('tabs.label')}
-          className="inline-flex h-9.5 rounded-lg border border-neutral-200 bg-white p-0.5 shadow-sm"
+          className="mr-auto inline-flex h-9.5 rounded-lg border border-neutral-200 bg-white p-0.5 shadow-sm"
         >
           {tabs.map((m) => {
             const active = m === value;
@@ -76,7 +78,7 @@ function Tabs({
           })}
         </div>
       ) : (
-        <div />
+        <div className="mr-auto" />
       )}
 
       <div className="flex items-center gap-2">

@@ -22,6 +22,7 @@
     "hint": "Escribe un número de pedido, un producto o una medida (p. ej. 2500 o 200x2500). Con «Filtros» buscas en un solo campo.",
     "filters": "Filtros",
     "clearFilters": "Borrar Filtros",
+    "productList": "Lista de Productos",
     "fields": {
       "orderNumber": "Número de Pedido",
       "product": "Producto",

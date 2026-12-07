@@ -139,3 +139,33 @@ export function matchCalc<T extends SearchableOrder>(
   const hits = orders.filter(o => matchOrder(o, q, label, true));
   return hits.length > 0 ? { orders: hits, byName: false } : null;
 }
+
+/** The products «Filtri › Prodotto» lists: every name once (case, accents and
+ *  spaces aside), in alphabetical order. */
+export function productOptions(names: (string | null | undefined)[]): string[] {
+  const seen = new Map<string, string>();
+  for (const n of names) {
+    const name = n?.trim().replace(/\s+/g, ' ');
+    if (!name) continue;
+    const key = normalizeText(name);
+    if (!seen.has(key)) seen.set(key, name);
+  }
+  return [...seen.values()].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  );
+}
+
+/** The ones holding every word typed — all of them when nothing is typed, or
+ *  when it's one of them exactly (just picked: the others a tap away). */
+export function filterOptions(options: string[], typed: string): string[] {
+  const words = searchWords(typed);
+  if (words.length === 0) return options;
+  const exact = words.join(' ');
+  if (options.some(o => searchWords(o).join(' ') === exact)) return options;
+  return options.filter(o => matchesAll(normalizeText(o), words));
+}
+
+/** The same name, case, accents and spaces aside. */
+export function sameName(a: string, b: string): boolean {
+  return searchWords(a).join(' ') === searchWords(b).join(' ');
+}

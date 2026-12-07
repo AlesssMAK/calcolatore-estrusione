@@ -8,6 +8,9 @@ import {
   orderHaystack,
   searchWords,
   sizesText,
+  productOptions,
+  filterOptions,
+  sameName,
 } from './search';
 
 const onda = {
@@ -140,5 +143,27 @@ describe('the filters (each in its own field)', () => {
     expect(matchOrder(onda, buildQuery('', { calc: 'akra' })!, 'Akra')).toBe(true);
     expect(matchOrder(onda, buildQuery('akra')!, 'Akra')).toBe(false);
     expect(matchOrder(onda, buildQuery('akra')!, 'Akra', true)).toBe(true);
+  });
+});
+
+describe('product options', () => {
+  it('every name once, in alphabetical order', () => {
+    expect(
+      productOptions(['Onda', ' onda ', 'Akra  10', undefined, '', 'Akra 2', 'Città', 'citta'])
+    ).toEqual(['Akra 2', 'Akra 10', 'Città', 'Onda']);
+  });
+
+  it('the ones holding what is typed; all once one is picked', () => {
+    const all = ['Akra 2', 'Akra 10', 'Onda Plus', 'Onda'];
+    expect(filterOptions(all, '')).toEqual(all);
+    expect(filterOptions(all, 'plus ond')).toEqual(['Onda Plus']);
+    expect(filterOptions(all, 'onda')).toEqual(all);
+    expect(filterOptions(all, 'ond')).toEqual(['Onda Plus', 'Onda']);
+    expect(filterOptions(all, 'zeta')).toEqual([]);
+  });
+
+  it('the same name, case and spaces aside', () => {
+    expect(sameName(' Onda  Plus', 'onda plus')).toBe(true);
+    expect(sameName('Onda', 'Onda Plus')).toBe(false);
   });
 });
