@@ -257,16 +257,9 @@
     "blockDown": "Move the block down",
     "toBlock": "Move into Block {{n}}",
     "takes": "Takes from the block:",
-    "newIn": "New Order · Block {{n}}",
-    "editNew": "Edit New Order",
-    "newBlock": "A different product from Block {{n}}: the order makes a new block right after it.",
-    "newBlockStop": "Stop before the new block",
-    "addNew": "Add",
-    "saveNew": "Save",
     "madeBadge": "New",
     "addOrder": "Add Order",
-    "newOne": "New Order",
-    "newBlockOne": "A different product: the order makes a new block right after."
+    "back": "Back to Organize"
   },
   "results": {
     "title": "Result",

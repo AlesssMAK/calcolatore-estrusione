@@ -65,7 +65,6 @@ import {
   NO_PAUSE,
   placedCount,
   samePause,
-  type PauseFields,
   type Rearrangement,
 } from '../utils/blocks';
 import MoveToBlockModal, { type BlockParams } from './MoveToBlockModal';
@@ -536,13 +535,9 @@ function OrdersList({
     layout: number[][],
     freeOrder: number[],
     moved: Map<number, BlockParams>,
-    added: FormValues['orders'],
-    bounds: (PauseFields | null)[],
   ) => {
-    // The orders made in «Organizza» first (at the end), then where they go.
-    if (added.length > 0) append(added, { shouldFocus: false });
     const before = getValues('orders');
-    const r = layoutBlocks(before, layout, freeOrder, gapMode, bounds);
+    const r = layoutBlocks(before, layout, freeOrder, gapMode);
     if (!r) return;
     applyArrangement(
       r,
@@ -832,21 +827,21 @@ function OrdersList({
   // «+» at the end of a block: a new order right after its last one, with
   // its product; the block's closing pause moves onto it (still the boundary).
   // Speed / cavity: inherited from the order above — the block's.
-  const addToBlock = (block: number) => {
+  // (Read live: «Organizza» may have just rearranged the form.) Returns the
+  // new order's id.
+  const addToBlock = (block: number): string | undefined => {
     const live = getValues('orders') ?? [];
-    const plan = blockEndInsert(live.slice(0, placedN), block, gapMode);
+    const placed = placedCount(live) || live.length;
+    const plan = blockEndInsert(live.slice(0, placed), block, gapMode);
     if (!plan) return;
     const last = live[plan.closer];
     pendingFocusIdx.current = plan.at;
     setNumberFocusIdx(live.some((o) => o?.orderNumber?.trim()) ? plan.at : null);
-    insert(
-      plan.at,
-      {
-        ...makeEmptyOrder(mode, Boolean(last?.useTotalLength), last?.productName ?? ''),
-        ...(plan.pause ?? {}),
-      },
-      { shouldFocus: false },
-    );
+    const order = {
+      ...makeEmptyOrder(mode, Boolean(last?.useTotalLength), last?.productName ?? ''),
+      ...(plan.pause ?? {}),
+    };
+    insert(plan.at, order, { shouldFocus: false });
     if (plan.pause) {
       const opts = { shouldDirty: true, shouldValidate: true };
       setValue(`orders.${plan.closer}.gapEnabled`, NO_PAUSE.gapEnabled, opts);
@@ -854,6 +849,17 @@ function OrdersList({
       setValue(`orders.${plan.closer}.gapUntil`, NO_PAUSE.gapUntil, opts);
       setValue(`orders.${plan.closer}.gapReason`, NO_PAUSE.gapReason, opts);
     }
+    return order.id;
+  };
+
+  // «Organizza › Disposizione» «+»: the new order is made here, in its card,
+  // which then leads back there (`back`); there it's marked (`made`).
+  const [organizeBack, setOrganizeBack] = useState<string | null>(null);
+  const [organizeMade, setOrganizeMade] = useState<string | null>(null);
+  const openOrganize = (made: string | null = null) => {
+    setOrganizeBack(null);
+    setOrganizeMade(made);
+    setOrganizeOpen(true);
   };
 
   // Removing the last order placed in a block: the new ones simply become the
@@ -1223,6 +1229,17 @@ function OrdersList({
                   : undefined
               }
             />
+            {/* Made from «Organizza»: back there once done. */}
+            {organizeBack !== null && wo?.id === organizeBack && showOrganize && (
+              <button
+                type="button"
+                onClick={() => openOrganize(organizeBack)}
+                className="edit-only mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-brand-600 bg-white text-sm font-semibold text-brand-700 shadow-sm transition hover:bg-brand-50"
+              >
+                <ArrangeIcon className="h-4 w-4" />
+                {t('organize.back')}
+              </button>
+            )}
           </div>
         )}
       </SortableItem>
@@ -1239,7 +1256,7 @@ function OrdersList({
           {showOrganize && (
             <button
               type="button"
-              onClick={() => setOrganizeOpen(true)}
+              onClick={() => openOrganize()}
               disabled={!watchedOrders?.length}
               aria-pressed={queueSet}
               title={t('organize.title')}
@@ -1293,6 +1310,8 @@ function OrdersList({
           queueSet={queueSet}
           onClose={() => setOrganizeOpen(false)}
           onApplyLayout={applyLayout}
+          onAddOrder={(block) => setOrganizeBack(addToBlock(block) ?? null)}
+          made={organizeMade ?? undefined}
           onApplyQueue={onApplyQueue}
         />
       )}
