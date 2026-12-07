@@ -41,6 +41,9 @@ export interface SizePart {
 
 const ms = (d: Date) => d.getTime();
 
+/** A size's work across a stop under this (minutes) is rounding, not a part. */
+const SLIVER_MIN = 1;
+
 /** Minutes of [a0, a1] inside [b0, b1]. */
 const overlapMin = (a0: Date, a1: Date, b0: Date, b1: Date) =>
   Math.max(0, Math.min(ms(a1), ms(b1)) - Math.max(ms(a0), ms(b0))) / 60_000;
@@ -143,6 +146,89 @@ export function splitParts(
 }
 
 /**
+ * The parts one size of a multi-size order is made in itself — a stop falls
+ * inside it (its share of the order's parts). Null: made in one go.
+ */
+export function sizeParts(
+  row: ScheduledOrder,
+  sizeIdx: number,
+  mode: CalculatorMode
+): SplitPart[] | null {
+  const segs = row.segments;
+  if (!multiSize(row) || !segs || segs.length < 2) return null;
+  const sd = row.sizeDetails![sizeIdx];
+  if (!sd || sd.remainingMinutes < 0.5) return null;
+  // Its windows in the parts (under a minute — rounding — is none).
+  const shares = sizeShares(row, sd).map(m => (m >= SLIVER_MIN ? m : 0));
+  const sum = shares.reduce((a, b) => a + b, 0);
+  const pieces = spread(sizeLeft(sd, mode), shares);
+  const leftM =
+    sd.productionMinutes > 0
+      ? (sd.metersM * sd.remainingMinutes) / sd.productionMinutes
+      : 0;
+  const own = segs.flatMap((seg, k) =>
+    shares[k] > 0
+      ? [
+          {
+            start: new Date(Math.max(ms(seg.start), ms(sd.start))),
+            end: new Date(Math.min(ms(seg.end), ms(sd.end))),
+            minutes: shares[k],
+            metersM: (leftM * shares[k]) / sum,
+            pieces: pieces[k],
+          },
+        ]
+      : []
+  );
+  if (own.length < 2) return null;
+  return own.map((p, k) => ({
+    ...p,
+    leftM: own.slice(k).reduce((a, r) => a + r.metersM, 0),
+    leftPieces: own.slice(k).reduce((a, r) => a + r.pieces, 0),
+  }));
+}
+
+/**
+ * A multi-size order stopping between two of its sizes (not inside one): by
+ * the size it stops after, when it stops and starts again. A stop after a
+ * size with its own pause is that pause's.
+ */
+export function stopsBetweenSizes(
+  row: ScheduledOrder
+): Map<number, { start: Date; end: Date }> {
+  const out = new Map<number, { start: Date; end: Date }>();
+  const segs = row.segments;
+  if (!multiSize(row) || !segs || segs.length < 2) return out;
+  const live = row.sizeDetails!
+    .map((sd, sizeIdx) => ({ sd, sizeIdx }))
+    .filter(({ sd }) => sd.remainingMinutes >= 0.5);
+  const sliver = SLIVER_MIN * 60_000;
+  for (let k = 0; k < segs.length - 1; k++) {
+    const start = segs[k].end;
+    const end = segs[k + 1].start;
+    // Inside a size (some of it on both sides): told in its card.
+    if (
+      live.some(
+        ({ sd }) =>
+          ms(sd.start) <= ms(start) - sliver && ms(sd.end) >= ms(end) + sliver
+      )
+    ) {
+      continue;
+    }
+    // The size ending there (or a sliver past it).
+    const before = live.find(
+      ({ sd }) =>
+        ms(sd.start) < ms(start) &&
+        ms(sd.end) > ms(start) - sliver &&
+        ms(sd.end) < ms(end) + sliver
+    );
+    if (!before) continue;
+    if ((before.sd.gapAfterMin ?? 0) > 0 || before.sd.gapPassed) continue;
+    out.set(before.sizeIdx, { start, end });
+  }
+  return out;
+}
+
+/**
  * The parts one size of the order is made in (`sizeIdx` null: an order of one
  * size / by total meters — the order's own parts). Null when made in one go.
  */
@@ -151,27 +237,23 @@ export function sizeSplit(
   sizeIdx: number | null,
   mode: CalculatorMode
 ): SizePart[] | null {
+  if (sizeIdx !== null && multiSize(row)) {
+    return (
+      sizeParts(row, sizeIdx, mode)?.map(p => ({
+        start: p.start,
+        end: p.end,
+        metersM: p.metersM,
+        pieces: p.pieces,
+      })) ?? null
+    );
+  }
   const parts = splitParts(row, mode);
-  if (!parts) return null;
-  if (sizeIdx === null || !multiSize(row)) {
-    return parts.map(p => ({
+  return (
+    parts?.map(p => ({
       start: p.start,
       end: p.end,
       metersM: p.metersM,
       pieces: p.pieces,
-    }));
-  }
-  const sd = row.sizeDetails![sizeIdx];
-  if (!sd) return null;
-  const own = parts.flatMap((p, k) => {
-    const mine = p.sizes?.find(s => s.sizeIdx === sizeIdx);
-    if (!mine) return [];
-    const seg = row.segments![k];
-    const start = new Date(Math.max(ms(seg.start), ms(sd.start)));
-    const end = new Date(Math.min(ms(seg.end), ms(sd.end)));
-    const share =
-      seg.minutes > 0 ? (ms(end) - ms(start)) / 60_000 / seg.minutes : 0;
-    return [{ start, end, metersM: seg.metersM * share, pieces: mine.pieces }];
-  });
-  return own.length > 1 ? own : null;
+    })) ?? null
+  );
 }

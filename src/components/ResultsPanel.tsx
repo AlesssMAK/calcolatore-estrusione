@@ -22,7 +22,8 @@ import MarqueeText from './MarqueeText';
 import { isJumpTap, notePress } from '../utils/tapToJump';
 import { blockSpans, sizeGroupEnds, type SpanTotal } from '../utils/spanTotals';
 import PauseStrip from './PauseStrip';
-import SplitPartsBlock from './SplitPartsBlock';
+import SplitPartsBlock, { StopBetweenSizes } from './SplitPartsBlock';
+import { sizeParts, splitParts, stopsBetweenSizes } from '../utils/splitParts';
 import { durationParts, type DurationParts } from '../utils/durationParts';
 import { productionRanks, rankKey } from '../utils/productionRank';
 import PauseNowNote from './PauseNowNote';
@@ -327,6 +328,11 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
     const jumpId = onOpenOrder && !done ? row.order.id : undefined;
     const doneSizes = doneSizesFor(row);
     const groupEndAt = sizeGroupEnds(row);
+    // Split over stops: an order of one size in its card; of several, in the
+    // size the stop falls in — or between the two it falls between.
+    const multiSize = !!row.sizeDetails && row.sizeDetails.length > 1;
+    const orderParts = multiSize ? null : splitParts(row, mode);
+    const stopsAfter = stopsBetweenSizes(row);
     const pause = pauseShown(row, done) && (
       <li>
         <PauseStrip row={row} now={now} />
@@ -435,7 +441,10 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
           </dd>
         </dl>
 
-        <SplitPartsBlock row={row} mode={mode} />
+        {/* Several sizes: told in the size it stops in (or between two). */}
+        {!multiSize && orderParts && (
+          <SplitPartsBlock parts={orderParts} mode={mode} />
+        )}
 
         {row.sizeDetails && row.sizeDetails.length > 1 && (
           <ul className="mt-2 space-y-1.5">
@@ -450,6 +459,8 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
                 !isSizeDone(sd);
               const gEnd = groupEndAt.get(sIdx);
               const gLine = gEnd && groupLine(gEnd);
+              const ownParts = sizeParts(row, sIdx, mode);
+              const stopAfter = stopsAfter.get(sIdx);
               return (
                 <Fragment key={sIdx}>
                 <li className="rounded-md border border-neutral-200 bg-white p-2 text-xs">
@@ -522,6 +533,7 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
                       {formatShortDateTime(sd.end, lang)}
                     </dd>
                   </dl>
+                  {ownParts && <SplitPartsBlock parts={ownParts} mode={mode} />}
                   {hasProducedAtSize && (
                     <SizeProducedBlock sd={sd} t={t} mode={mode} />
                   )}
@@ -548,6 +560,11 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active }: Props) 
                   // The stop after this size, before the order's next one.
                   <li>
                     <PauseStrip row={row} now={now} sizeIdx={sIdx} />
+                  </li>
+                )}
+                {stopAfter && (
+                  <li>
+                    <StopBetweenSizes start={stopAfter.start} end={stopAfter.end} />
                   </li>
                 )}
                 {gLine && (
