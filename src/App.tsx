@@ -27,6 +27,7 @@ import CompareModal from './components/CompareModal';
 import type { CalcDiff, CalcVersion } from './utils/calcDiff';
 import { settleDiffs, type DiffSide } from './utils/calcMerge';
 import { revealJump } from './utils/tapToJump';
+import { activeStep } from './utils/formTiming';
 import { restamp, type Restamped } from './utils/restamp';
 import { completedTotals } from './utils/completedTotals';
 import {
@@ -134,25 +135,9 @@ function computeActive(
 ): { info: ActiveModalInfo; orderIdx: number; sizeIdx: number } | null {
   const rows = result.rows ?? [];
   const isProfiles = result.mode === 'profiles';
-  let best: { i: number; sIdx: number; start: number } | null = null;
-  rows.forEach((row, i) => {
-    if (row.completed || row.remainingMinutes < 0.5) return;
-    const sizes = row.sizeDetails;
-    if (sizes && sizes.length > 0) {
-      sizes.forEach((sd, sIdx) => {
-        if (sd.remainingMinutes < 0.5) return;
-        const start = sd.start.getTime();
-        if (!best || start < best.start) best = { i, sIdx, start };
-      });
-    } else {
-      const start = row.start.getTime();
-      if (!best || start < best.start) best = { i, sIdx: 0, start };
-    }
-  });
-  // (TS can't see the forEach assignments.)
-  const pick = best as { i: number; sIdx: number; start: number } | null;
+  const pick = activeStep(result);
   if (pick) {
-    const i = pick.i;
+    const i = pick.row;
     const row = rows[i];
     const sizes = row.sizeDetails;
     let sizeIdx = 0;
@@ -160,7 +145,7 @@ function computeActive(
     let produced = 0;
     let total = 0;
     if (sizes && sizes.length > 0) {
-      sizeIdx = pick.sIdx;
+      sizeIdx = pick.size;
       const sd = sizes[sizeIdx];
       length = sd.length;
       total = sd.sheets;

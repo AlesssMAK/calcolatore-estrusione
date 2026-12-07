@@ -43,6 +43,36 @@ export function resultNow(result: ScheduleResult): number {
   return at;
 }
 
+/** The step in production — a size, or a whole order of one size: the one
+ *  not done yet that runs first in time (the form order normally, the custom
+ *  queue's when one is set), even while the line stands still. What the
+ *  form frames and the window of the order in production shows. Null: all
+ *  done. `row` / `size`: indexes in `result.rows` / its sizeDetails. */
+const activeOf = new WeakMap<ScheduleResult, { row: number; size: number } | null>();
+export function activeStep(result: ScheduleResult): { row: number; size: number } | null {
+  if (activeOf.has(result)) return activeOf.get(result) ?? null;
+  let best: { row: number; size: number; start: number } | null = null;
+  (result.rows ?? []).forEach((row, i) => {
+    if (row.completed || row.remainingMinutes < 0.5) return;
+    const sizes = row.sizeDetails;
+    if (sizes && sizes.length > 0) {
+      sizes.forEach((sd, j) => {
+        if (sd.remainingMinutes < 0.5) return;
+        const start = sd.start.getTime();
+        if (!best || start < best.start) best = { row: i, size: j, start };
+      });
+    } else {
+      const start = row.start.getTime();
+      if (!best || start < best.start) best = { row: i, size: 0, start };
+    }
+  });
+  // (TS can't see the forEach assignments.)
+  const pick = best as { row: number; size: number } | null;
+  const step = pick ? { row: pick.row, size: pick.size } : null;
+  activeOf.set(result, step);
+  return step;
+}
+
 /** When what's left of an order is made from: its first size still to make
  *  (with several), else its own start. */
 export function orderStart(row: ScheduledOrder): Date {
@@ -58,6 +88,8 @@ export const orderBegun = (row: ScheduledOrder): boolean =>
   (row.producedProfiles ?? 0) > 0;
 
 export interface SizeTiming {
+  /** Its place among the computed sizes of the order. */
+  index: number;
   /** When this size is (or was) started. */
   start: Date;
   /** Some of it already made. */
@@ -85,6 +117,7 @@ export function sizeTiming(
   if (sd) {
     if (sd.remainingMinutes < 0.5) return undefined;
     return {
+      index: j,
       start: sd.start,
       begun: (sd.producedSheetsAtSize ?? 0) > 0 || (sd.producedProfiles ?? 0) > 0,
       end: sd.end,
@@ -95,6 +128,7 @@ export function sizeTiming(
   if (row.remainingMinutes < 0.5) return undefined;
   const items = calculateTotalProfiles(row.order);
   return {
+    index: j,
     start: row.start,
     begun: orderBegun(row),
     end: row.end,

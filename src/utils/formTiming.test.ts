@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calculateSchedule } from './calculator';
 import {
+  activeStep,
   orderBegun,
   orderStart,
   resultNow,
@@ -68,6 +69,34 @@ describe('when a form size / order starts', () => {
     const first = resultNow(result);
     expect(resultNow(result)).toBe(first);
     expect(resultNow({ ...result })).toBeGreaterThanOrEqual(first);
+  });
+});
+
+describe('the step in production', () => {
+  it('the first size not done, in time', () => {
+    expect(activeStep(result)).toEqual({ row: 0, size: 0 });
+    const half = { ...order, producedSheets: [{ sizeIndex: 0, value: 60 }] } as Order;
+    const later = calculateSchedule(settings, [half], { mode: 'sheets', now: at(13, 10) });
+    expect(activeStep(later)).toEqual({ row: 0, size: 1 });
+  });
+
+  it('the same while the line still stands (it starts later)', () => {
+    const later = { ...settings, noLimits: false, startAt: at(13, 12).toISOString() };
+    const waiting = calculateSchedule(later, [order], { mode: 'sheets', now: at(13, 10) });
+    expect(waiting.rows[0]!.start.getTime()).toBeGreaterThan(at(13, 10).getTime());
+    expect(activeStep(waiting)).toEqual({ row: 0, size: 0 });
+  });
+
+  it('none once all is made', () => {
+    const done = {
+      ...order,
+      producedSheets: [
+        { sizeIndex: 0, value: 60 },
+        { sizeIndex: 1, value: 30 },
+      ],
+    } as Order;
+    const made = calculateSchedule(settings, [done], { mode: 'sheets', now: at(13, 10) });
+    expect(activeStep(made)).toBeNull();
   });
 });
 
