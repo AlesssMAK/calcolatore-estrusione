@@ -341,4 +341,8 @@ export interface ScheduleResult {
   productName?: string;
   /** The line stopped (GlobalSettings.hold) — while it isn't over. */
   hold?: { start: Date; end: Date; reason?: PauseReasonSnapshot };
+  /** When the line stands still between startAt and endAt (nights, weekends,
+   *  warm-up / shutdown — not the pauses between orders, part of the work):
+   *  when it stops, when it starts again. Absent on results from before. */
+  stops?: { start: Date; end: Date }[];
 }

@@ -17,6 +17,7 @@ import type {
 
 import { differsFromNatural, resolveSequence, type SeqStep } from './queue';
 import { blockIndexes, isGapEnabled } from './blocks';
+import { lineStops } from './lineStops';
 
 export function sumEntries(entries: ProducedEntry[] | undefined): number {
   if (!entries) return 0;
@@ -1149,18 +1150,24 @@ export function calculateSchedule(
       );
   const startOf = (c: Date): Date =>
     continuous ? rawNextWorkingInstant(c, work) : feedStart(feed!, c);
+  // What the line is busy with — production, and the pauses (on working time,
+  // or until a moment): the rest of the span it stands still (`stops`).
+  const busy: RawSegment[] = [];
   const run = (
     from: Date,
     minutes: number,
   ): { end: Date; segments: RawSegment[] } => {
-    if (continuous) {
-      const end = addWorkingMinutes(from, minutes, work);
-      return {
-        end,
-        segments: minutes > 0 ? [{ start: startOf(from), end }] : [],
-      };
-    }
-    return runOnFeed(feed!, from, minutes);
+    const r: { end: Date; segments: RawSegment[] } = continuous
+      ? (() => {
+          const end = addWorkingMinutes(from, minutes, work);
+          return {
+            end,
+            segments: minutes > 0 ? [{ start: startOf(from), end }] : [],
+          };
+        })()
+      : runOnFeed(feed!, from, minutes);
+    busy.push(...r.segments);
+    return r;
   };
 
   const startAt = startOf(rawStart);
@@ -1554,6 +1561,7 @@ export function calculateSchedule(
       };
     }
     if (until && until.getTime() > end.getTime()) {
+      busy.push({ start: end, end: until });
       return {
         cursor: until,
         minutes: (until.getTime() - end.getTime()) / 60_000,
@@ -1771,6 +1779,7 @@ export function calculateSchedule(
     totalPackages,
     mode,
     productName: productName ? productName : undefined,
+    stops: lineStops(busy, resultStartAt, endAt),
     hold:
       holding && settings.hold
         ? {

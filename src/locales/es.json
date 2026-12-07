@@ -264,15 +264,8 @@
   "results": {
     "title": "Resultado",
     "totalProduction": "Tiempo Neto de Producción",
-    "totalGap": "Tiempo Total de Pausas",
     "endAt": "Fin de la Cola",
     "totalDuration": "Duración Total",
-    "durationParts": {
-      "production": "Producción",
-      "pauses": "Pausas",
-      "stopped": "Línea parada",
-      "stoppedHint": "Noches, fines de semana, calentamiento y apagado, «Detener hasta…»"
-    },
     "totalPackages": "Paquetes Totales",
     "breakdown": "Desglose por Pedido",
     "openOrder": "Toca para abrir el pedido en el cálculo",
@@ -333,7 +326,14 @@
     "pausePassed": "fecha ya superada",
     "sizePause": "Parada",
     "productionRank": "{{n}}.º en producción",
-    "rankShort": "{{n}}.º"
+    "rankShort": "{{n}}.º",
+    "lineStops": {
+      "stops": "Se para",
+      "resumes": "Arranca",
+      "more_one": "▸ {{count}} más",
+      "more_other": "▸ {{count}} más",
+      "less": "▾ Menos"
+    }
   },
   "units": {
     "day": "d",
