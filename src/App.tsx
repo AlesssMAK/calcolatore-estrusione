@@ -315,8 +315,8 @@ function CalculatorApp() {
     });
   };
 
-  // The results sit under the form: "Calcola" and "Risultati" (the form's and
-  // the pinned one) scroll down to them.
+  // The results sit under the form: "Calcola" and the pinned "Risultati"
+  // scroll down to them.
   const openResults = () => {
     window.requestAnimationFrame(() => {
       document

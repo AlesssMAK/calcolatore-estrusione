@@ -22,8 +22,9 @@ interface Props {
    *  ("Aggiungi ai Salvati") instead of calculating. */
   onAddToSaved?: () => void;
   onReset: () => void;
-  onOpenResults: () => void;
-  /** Mirrors the form's "Risultati": inactive until there's a result. */
+  /** Down to the results under the form (none: they're already on screen). */
+  onOpenResults?: () => void;
+  /** "Risultati" is inactive until there's a result. */
   resultsDisabled: boolean;
   onRestore?: (entry: SavedCalculation) => void;
   onToggleTracking?: (entry: SavedCalculation) => void;
@@ -144,16 +145,18 @@ function FloatingActions({
             onToggleRunning={onToggleCompanyRunning}
           />
         )}
-        <button
-          type="button"
-          onClick={onOpenResults}
-          disabled={resultsDisabled}
-          title={t('actions.results')}
-          aria-label={t('actions.results')}
-          className={`${floatBtnCls()} disabled:pointer-events-none disabled:opacity-50`}
-        >
-          <ResultsIcon />
-        </button>
+        {onOpenResults && (
+          <button
+            type="button"
+            onClick={onOpenResults}
+            disabled={resultsDisabled}
+            title={t('actions.results')}
+            aria-label={t('actions.results')}
+            className={`${floatBtnCls()} disabled:pointer-events-none disabled:opacity-50`}
+          >
+            <ResultsIcon />
+          </button>
+        )}
       </div>
       <ScrollTopButton placement={p} />
     </div>,
