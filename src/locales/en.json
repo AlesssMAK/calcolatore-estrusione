@@ -264,6 +264,12 @@
     "totalGap": "Total Gap Time",
     "endAt": "Queue Finish",
     "totalDuration": "Total Duration",
+    "durationParts": {
+      "production": "Production",
+      "pauses": "Pauses",
+      "stopped": "Line stopped",
+      "stoppedHint": "Nights, weekends, warm-up and shutdown, «Stop until…»"
+    },
     "totalPackages": "Total Packages",
     "breakdown": "Per-order Breakdown",
     "openOrder": "Tap to open the order in the calculator",

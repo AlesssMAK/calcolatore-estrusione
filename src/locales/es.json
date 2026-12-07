@@ -264,6 +264,12 @@
     "totalGap": "Tiempo Total de Pausas",
     "endAt": "Fin de la Cola",
     "totalDuration": "Duración Total",
+    "durationParts": {
+      "production": "Producción",
+      "pauses": "Pausas",
+      "stopped": "Línea parada",
+      "stoppedHint": "Noches, fines de semana, calentamiento y apagado, «Detener hasta…»"
+    },
     "totalPackages": "Paquetes Totales",
     "breakdown": "Desglose por Pedido",
     "openOrder": "Toca para abrir el pedido en el cálculo",
