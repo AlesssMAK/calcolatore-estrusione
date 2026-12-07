@@ -50,6 +50,7 @@ import {
 } from '../utils/queue';
 import { clearDraft, draftKey, saveDraft } from '../lib/formDraft';
 import { splitCompleted } from '../utils/advance';
+import type { Restamped } from '../utils/restamp';
 import {
   deriveLabel,
   saveCalculation,
@@ -74,6 +75,8 @@ interface Props {
     newlyCompleted?: ScheduledOrder[],
     /** The working schedule + buffers the result was computed on. */
     computedOn?: ScheduleSnapshot,
+    /** The progress was brought up to now (`freshen`). */
+    restamped?: boolean,
   ) => void;
   onRequestReset: () => void;
   /** Called after a successful submit with the saved entry's id, so the parent
@@ -118,6 +121,9 @@ interface Props {
   registerGetValues?: (fn: (() => FormValues) | null) => void;
   /** Whether the form holds changes not saved yet (a pull waits for them). */
   registerHasEdits?: (fn: (() => boolean) | null) => void;
+  /** Before a submit of a tracked calc: what wasn't changed by hand brought
+   *  to where production stands now (null: nothing to change). */
+  freshen?: (values: FormValues) => Restamped | null;
   /** The order+size in production while viewing a saved calc — collapses the
    *  other orders/sizes in the form. Null → no collapse. */
   activeLoc?: { orderIdx: number; sizeIdx: number } | null;
@@ -187,6 +193,7 @@ function CalculatorForm({
   registerSetProduced,
   registerGetValues,
   registerHasEdits,
+  freshen,
   activeLoc,
   openResultFor,
   revealOrder,
@@ -342,8 +349,11 @@ function CalculatorForm({
     }, 4000);
   };
 
-  const onSubmit = (submitted: FormValues) => {
+  const onSubmit = (entered: FormValues) => {
     setSubmitError(null);
+    // Open for long: the progress as it stands now where it wasn't changed.
+    const fresh = freshen?.(entered) ?? null;
+    const submitted = fresh ? fresh.values : entered;
     const keepCompleted = keepCompletedRef.current;
     keepCompletedRef.current = false;
     const stayInPlace = stayInPlaceRef.current;
@@ -378,7 +388,13 @@ function CalculatorForm({
       values.settings.gapMode,
       scheduleOf,
     );
-    const newlyCompleted = split.completed;
+    // Made by now as planned → the times it ran, not a moment of this submit.
+    const newlyCompleted = fresh
+      ? split.completed.map((r) => {
+          const ran = fresh.done.get(r.order.id);
+          return ran ? { ...ran, blockOrderIds: r.blockOrderIds } : r;
+        })
+      : split.completed;
     const outValues: FormValues =
       newlyCompleted.length > 0 ? { ...values, orders: split.orders } : values;
     const outSchedule: ScheduleResult = split.result;
@@ -398,7 +414,7 @@ function CalculatorForm({
       noLimits: !!values.settings.noLimits,
       lineOnAt: values.settings.lineOnAt,
     };
-    onResult(outSchedule, outValues, keepCompleted, newlyCompleted, snapshot);
+    onResult(outSchedule, outValues, keepCompleted, newlyCompleted, snapshot, !!fresh);
     // Persist the computed result so the user can re-open it from the
     // "Salvati" dropdown without recalculating. Best-effort: storage errors
     // are swallowed inside `saveCalculation`. Not for a calc kept elsewhere
