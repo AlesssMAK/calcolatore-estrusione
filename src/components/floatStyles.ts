@@ -5,14 +5,15 @@
  *  pinned vertical rail on the right (sm+). */
 export type FloatPlacement = 'bar' | 'rail';
 
-/** Compact icon button: a 40px square, same on the phone bar and the rail.
+/** Compact icon button: a 40px square, same on the phone bar and the rail
+ *  (36px on a phone under 360px: the bar's buttons fit on it).
  *  `relative` anchors the count badge. */
 export const floatBtnCls = (primary = false) =>
   `relative flex items-center justify-center rounded-md border shadow-sm transition ${
     primary
       ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700'
       : 'border-neutral-300 bg-white text-ink-soft hover:border-brand-500 hover:text-brand-600'
-  } h-10 w-10`;
+  } h-9 w-9 min-[360px]:h-10 min-[360px]:w-10`;
 
 /** Count badge pinned to the compact button's top-right corner. */
 export const floatBadgeCls =

@@ -11,7 +11,7 @@ import type { CompanyCalc } from '../lib/sharedCalc';
 import SavedCalculationsButton from './SavedCalculationsButton';
 import FloatingActions from './FloatingActions';
 import { TextModeContext } from '../contexts/textMode';
-import { SaveIcon } from './ActionIcons';
+import { SaveIcon, SearchIcon } from './ActionIcons';
 
 const FORM_ID = 'calc-form';
 import { calculateSchedule } from '../utils/calculator';
@@ -134,6 +134,9 @@ interface Props {
   onToggleCompanyRunning?: (calc: CompanyCalc) => Promise<CompanyCalc | null>;
   /** Opening Salvati refreshed the originals' Produzione status. */
   onProductionChecked?: () => void;
+  /** «Cerca» (with the form's buttons): this calc and the company's
+   *  Produzione. */
+  onSearch?: () => void;
   /** A company calc published "view only" that this device can't edit: no
    *  modification controls, inputs locked, and "Calcola" becomes "Aggiungi ai
    *  Salvati" (an editable copy). */
@@ -191,6 +194,7 @@ function CalculatorForm({
   onOpenReport,
   onToggleCompanyRunning,
   onProductionChecked,
+  onSearch,
   readOnly = false,
   onAddToSaved,
   mountState = 'saved',
@@ -822,6 +826,17 @@ function CalculatorForm({
               onToggleRunning={onToggleCompanyRunning}
             />
           )}
+          {onSearch && (
+            // (a column: last, under Salvati / Azienda — their `order-3`)
+            <button
+              type="button"
+              onClick={onSearch}
+              className="order-4 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-ink-soft shadow-sm transition hover:border-brand-500 hover:text-brand-600 group-data-row/actions:order-0 group-data-row/actions:w-auto"
+            >
+              <SearchIcon className="h-4 w-4" />
+              {t('search.open')}
+            </button>
+          )}
           {readOnly ? (
             // Nothing to recompute on a read-only company calc — instead copy
             // it into Salvati, where it can be edited.
@@ -888,6 +903,7 @@ function CalculatorForm({
         onDeleteCompany={onDeleteCompany}
         onOpenReport={onOpenReport}
         onToggleCompanyRunning={onToggleCompanyRunning}
+        onSearch={onSearch}
       />
       {/* Room under the page so the pinned phone bar never covers the end. */}
       {showFloating && <div aria-hidden className="h-16 sm:hidden" />}

@@ -1427,7 +1427,6 @@ function CalculatorApp() {
           marcaturaHref={marcaturaHref}
           settingsOpen={settingsOpen}
           onToggleSettings={() => setSettingsOpen((v) => !v)}
-          onSearch={openSearch}
         />
 
         {/* A tracked calc (Salvati / Produzione): the form shows when each
@@ -1492,6 +1491,7 @@ function CalculatorApp() {
             openResultFor={openResultFor}
             revealOrder={revealOrder}
             onRevealOrders={openOrdersInForm}
+            onSearch={openSearch}
           />
         </TrackedResultContext.Provider>
         </ScheduleResultContext.Provider>

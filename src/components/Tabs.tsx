@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { CalculatorMode } from '../types';
 import type { CalcModes } from '../lib/catalog';
-import { QrIcon, SearchIcon } from './ActionIcons';
+import { QrIcon } from './ActionIcons';
 
 interface Props {
   value: CalculatorMode;
@@ -18,8 +18,6 @@ interface Props {
   marcaturaHref: string;
   settingsOpen: boolean;
   onToggleSettings: () => void;
-  /** «Cerca»: opens the search (this calc, Salvati, Produzione). */
-  onSearch: () => void;
 }
 
 const ALL_TABS: CalculatorMode[] = ['sheets', 'profiles'];
@@ -42,7 +40,6 @@ function Tabs({
   marcaturaHref,
   settingsOpen,
   onToggleSettings,
-  onSearch,
 }: Props) {
   const { t } = useTranslation();
   const tabs = modes === 'both' ? ALL_TABS : [modes];
@@ -82,17 +79,6 @@ function Tabs({
       )}
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onSearch}
-          aria-label={t('search.open')}
-          title={t('search.open')}
-          className={toolIdle}
-        >
-          <SearchIcon className="h-5 w-5" />
-          <span className="hidden whitespace-nowrap sm:inline">{t('search.open')}</span>
-        </button>
-
         {showPiramide && (
           <Link
             to={piramideHref}
