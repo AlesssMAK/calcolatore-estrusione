@@ -143,6 +143,9 @@ import type { OcrRow } from '../lib/ocr';
 import { useScheduleResult, useTrackedResult } from '../contexts/trackedResult';
 import {
   rowForOrder,
+  orderBegun,
+  orderStart,
+  resultNow,
   sizeSplitFor,
   sizeTiming,
   totalSplitFor,
@@ -3190,8 +3193,9 @@ function TotalSplitNote({
 }
 
 // Tracked calc (Salvati / Produzione): when this size will be finished — small,
-// blinking — plus the time one sheet / profile takes. Nothing for a fresh calc,
-// a finished size or one changed since the last "Calcola".
+// blinking while it's on the line — plus the time one sheet / profile takes;
+// still to start: when it starts. Nothing for a fresh calc, a finished size or
+// one changed since the last "Calcola".
 function SizeEndNote({
   orderIdx,
   sizeIdx,
@@ -3210,33 +3214,43 @@ function SizeEndNote({
   const orderId = useWatch({ control, name: `orders.${orderIdx}.id` });
   const size = useWatch({ control, name: `orders.${orderIdx}.sizes.${sizeIdx}` });
   const timing = sizeTiming(rowForOrder(result, orderId), size, sizeIdx);
-  if (!timing) return null;
+  if (!result || !timing) return null;
+  const lang = i18n.resolvedLanguage ?? 'it';
+  const onLine = timing.start.getTime() <= resultNow(result);
   const units = {
     day: t('units.day'),
     hour: t('units.hour'),
     minute: t('units.minute'),
   };
   return (
-    <p className="mt-0.5 text-[11px] text-ink-soft">
-      {t('orders.sizeEnds')}{' '}
-      <span className="num-blink">
-        {formatShortDateTime(timing.end, i18n.resolvedLanguage ?? 'it')}
-      </span>
-      {timing.perItemMin !== undefined && (
-        <>
-          {' · '}
-          {t(mode === 'profiles' ? 'orders.perItemProfiles' : 'orders.perItem', {
-            time: formatDuration(timing.perItemMin, units),
-          })}
-        </>
+    <>
+      {!onLine && (
+        <p className="mt-0.5 text-[11px] text-ink-soft">
+          {t(timing.begun ? 'orders.orderResumes' : 'orders.sizeStarts')}{' '}
+          <span className="text-ink">{formatShortDateTime(timing.start, lang)}</span>
+        </p>
       )}
-    </p>
+      <p className="mt-0.5 text-[11px] text-ink-soft">
+        {t('orders.sizeEnds')}{' '}
+        <span className={onLine ? 'num-blink' : 'text-ink'}>
+          {formatShortDateTime(timing.end, lang)}
+        </span>
+        {timing.perItemMin !== undefined && (
+          <>
+            {' · '}
+            {t(mode === 'profiles' ? 'orders.perItemProfiles' : 'orders.perItem', {
+              time: formatDuration(timing.perItemMin, units),
+            })}
+          </>
+        )}
+      </p>
+    </>
   );
 }
 
 // Tracked calc: when the order starts (still to come), when the whole of it
-// will be finished, at the end of its card — on a collapsed card also how
-// long that still takes.
+// will be finished (blinking while it's on the line), at the end of its card —
+// on a collapsed card also how long that still takes.
 function OrderEndNote({
   idx,
   t,
@@ -3251,17 +3265,15 @@ function OrderEndNote({
   const result = useTrackedResult();
   const { control } = useFormContext<FormValues>();
   const orderId = useWatch({ control, name: `orders.${idx}.id` });
-  const [now] = useState(() => Date.now());
   const row = rowForOrder(result, orderId);
-  if (!row || row.remainingMinutes < 0.5) return null;
+  if (!result || !row || row.remainingMinutes < 0.5) return null;
   const lang = i18n.resolvedLanguage ?? 'it';
   const end = formatDateParts(row.end, lang);
-  // Not on the line yet: when it starts (again, when some of it is made).
-  const start = row.start.getTime() > now ? formatDateParts(row.start, lang) : null;
-  const begun =
-    (row.producedLengthM ?? 0) > 0 ||
-    (row.producedSheets ?? 0) > 0 ||
-    (row.producedProfiles ?? 0) > 0;
+  // Not on the line: when it starts (again, when some of it is made).
+  const from = orderStart(row);
+  const onLine = from.getTime() <= resultNow(result);
+  const start = onLine ? null : formatDateParts(from, lang);
+  const begun = orderBegun(row);
   return (
     // One line each, whatever the screen: the type gives way on a narrow one.
     <div className="mt-2 space-y-0.5 border-t border-neutral-200 pt-2 text-[clamp(10px,3vw,12px)] whitespace-nowrap">
@@ -3280,7 +3292,7 @@ function OrderEndNote({
         <span className="tracking-wide text-ink-soft uppercase">
           {t('orders.orderEnds')}
         </span>
-        <span className="num-blink flex gap-x-1.5">
+        <span className={`flex gap-x-1.5 ${onLine ? 'num-blink' : ''}`}>
           <span>{end.date}</span>
           <span>{end.time}</span>
         </span>

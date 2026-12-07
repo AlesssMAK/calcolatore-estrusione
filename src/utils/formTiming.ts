@@ -30,7 +30,38 @@ function calcSizeIdx(
   return j >= 0 && Number(sizes[j]?.length) === Number(size.length) ? j : -1;
 }
 
+// The moment a result was first shown — its "now": what is on the line, what
+// is still to start. The screen follows a result until it's computed again
+// (a later look at it keeps to the same moment).
+const shownAt = new WeakMap<ScheduleResult, number>();
+export function resultNow(result: ScheduleResult): number {
+  let at = shownAt.get(result);
+  if (at === undefined) {
+    at = Date.now();
+    shownAt.set(result, at);
+  }
+  return at;
+}
+
+/** When what's left of an order is made from: its first size still to make
+ *  (with several), else its own start. */
+export function orderStart(row: ScheduledOrder): Date {
+  const left = (row.sizeDetails ?? []).filter((sd) => sd.remainingMinutes >= 0.5);
+  if (left.length === 0) return row.start;
+  return new Date(Math.min(...left.map((sd) => sd.start.getTime())));
+}
+
+/** Some of it already made (it starts again, not for the first time). */
+export const orderBegun = (row: ScheduledOrder): boolean =>
+  (row.producedLengthM ?? 0) > 0 ||
+  (row.producedSheets ?? 0) > 0 ||
+  (row.producedProfiles ?? 0) > 0;
+
 export interface SizeTiming {
+  /** When this size is (or was) started. */
+  start: Date;
+  /** Some of it already made. */
+  begun: boolean;
   /** When this size is finished. */
   end: Date;
   /** Production time of one sheet / profile, minutes (unknown → undefined). */
@@ -54,6 +85,8 @@ export function sizeTiming(
   if (sd) {
     if (sd.remainingMinutes < 0.5) return undefined;
     return {
+      start: sd.start,
+      begun: (sd.producedSheetsAtSize ?? 0) > 0 || (sd.producedProfiles ?? 0) > 0,
       end: sd.end,
       perItemMin: sd.sheets > 0 ? sd.productionMinutes / sd.sheets : undefined,
     };
@@ -62,6 +95,8 @@ export function sizeTiming(
   if (row.remainingMinutes < 0.5) return undefined;
   const items = calculateTotalProfiles(row.order);
   return {
+    start: row.start,
+    begun: orderBegun(row),
     end: row.end,
     perItemMin: items && items > 0 ? row.productionMinutes / items : undefined,
   };

@@ -179,6 +179,7 @@
     "prioritize": "Senza Coda: produci dopo la misura in corso",
     "stopActive": "Ferma Produzione",
     "reorder": "Trascina per spostare",
+    "sizeStarts": "Inizio",
     "sizeEnds": "Fine",
     "orderStarts": "Inizio ordine",
     "orderResumes": "Riparte",

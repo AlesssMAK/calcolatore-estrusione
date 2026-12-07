@@ -179,6 +179,7 @@
     "prioritize": "Skip the Queue: produce right after the size in progress",
     "stopActive": "Stop Production",
     "reorder": "Drag to reorder",
+    "sizeStarts": "Starts",
     "sizeEnds": "Ends",
     "orderStarts": "Order starts",
     "orderResumes": "Restarts",
