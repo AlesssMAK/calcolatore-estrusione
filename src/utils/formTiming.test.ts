@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { calculateSchedule } from './calculator';
-import { rowForOrder, sizeSplitFor, sizeTiming, totalSplitFor } from './formTiming';
+import {
+  orderBegun,
+  orderStart,
+  resultNow,
+  rowForOrder,
+  sizeSplitFor,
+  sizeTiming,
+  totalSplitFor,
+} from './formTiming';
 import type { GlobalSettings, Order, ScheduledOrder } from '../types';
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m); // Oct 2026
@@ -37,6 +45,29 @@ describe('when a form size ends', () => {
   it('has nothing for a size changed since the last Calcola', () => {
     expect(sizeTiming(row, { uid: 'b', length: 2500 }, 1)).toBeUndefined();
     expect(sizeTiming(row, { length: 1500 }, 0)).toBeUndefined();
+  });
+});
+
+describe('when a form size / order starts', () => {
+  it('a size: its own start, and whether some of it is made', () => {
+    const t = sizeTiming(row, { uid: 'b', length: 2000 }, 1);
+    expect(t?.start).toEqual(at(13, 11));
+    expect(t?.begun).toBe(false);
+  });
+
+  it('an order: from its first size still to make', () => {
+    expect(orderStart(row!)).toEqual(at(13, 10));
+    const half = { ...order, producedSheets: [{ sizeIndex: 0, value: 60 }] } as Order;
+    const later = calculateSchedule(settings, [half], { mode: 'sheets', now: at(13, 10) });
+    const r = rowForOrder(later, 'o1')!;
+    expect(orderStart(r)).toEqual(r.sizeDetails![1]!.start);
+    expect(orderBegun(r)).toBe(true);
+  });
+
+  it('a result keeps the moment it was first shown', () => {
+    const first = resultNow(result);
+    expect(resultNow(result)).toBe(first);
+    expect(resultNow({ ...result })).toBeGreaterThanOrEqual(first);
   });
 });
 

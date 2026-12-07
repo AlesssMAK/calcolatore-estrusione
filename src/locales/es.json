@@ -179,6 +179,7 @@
     "prioritize": "Sin Cola: producir tras la medida en curso",
     "stopActive": "Detener Producción",
     "reorder": "Arrastrar para mover",
+    "sizeStarts": "Inicio",
     "sizeEnds": "Fin",
     "orderStarts": "Inicio del pedido",
     "orderResumes": "Se reanuda",
