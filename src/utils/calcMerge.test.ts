@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diffCalcs, type CalcDiff, type CalcVersion } from './calcDiff';
-import { setProducedNow, settleDiffs } from './calcMerge';
+import { carryTheirs, setProducedNow, settleDiffs } from './calcMerge';
 import { calculateSchedule } from './calculator';
 import type { FormValues } from '../formSchema';
 import type { Order, ScheduleSnapshot } from '../types';
@@ -177,5 +177,47 @@ describe('the produced count set outside the form', () => {
     const before = structuredClone(start.values);
     setProducedNow(start, 'a', 0, 50, schedule, at(6, 30));
     expect(start.values).toEqual(before);
+  });
+});
+
+describe('a change written over a newer shared version', () => {
+  // Both read the calc as computed at 06:00; at 06:30 someone set a count on
+  // the Produzione page ("theirs"), then this device wrote its own ("mine").
+  const now = at(6, 30);
+  const made = (v: CalcVersion, size: number) =>
+    v.values.orders[0]!.producedSheets!.find((e) => e.sizeIndex === size && e.value)?.value;
+
+  it('keeps both counts: theirs on one size, this device’s on another', () => {
+    const start = version(base());
+    const theirs = setProducedNow(start, 'a', 0, 50, schedule, now)!;
+    const mine = setProducedNow(start, 'a', 1, 5, schedule, now)!;
+    const merged = carryTheirs(start, mine, theirs, schedule, now)!;
+    expect(made(merged, 0)).toBe(50);
+    expect(made(merged, 1)).toBe(5);
+  });
+
+  it('the same size counted on both: this device’s, the later write', () => {
+    const start = version(base());
+    const theirs = setProducedNow(start, 'a', 0, 50, schedule, now)!;
+    const mine = setProducedNow(start, 'a', 0, 40, schedule, now)!;
+    expect(carryTheirs(start, mine, theirs, schedule, now)).toBeNull();
+  });
+
+  it('an order they added comes along with this device’s count', () => {
+    const start = version(base());
+    const theirs = version([
+      ...base(),
+      { id: 'c', speedMPerMin: 1, sizes: [{ uid: 'c1', sheets: 10, length: 1000 }] },
+    ]);
+    const mine = setProducedNow(start, 'a', 0, 50, schedule, now)!;
+    const merged = carryTheirs(start, mine, theirs, schedule, now)!;
+    expect(merged.values.orders.map((o) => o.id)).toEqual(['a', 'b', 'c']);
+    expect(made(merged, 0)).toBe(50);
+  });
+
+  it('nothing changed there (a new version, the same calc): nothing to carry', () => {
+    const start = version(base());
+    const mine = setProducedNow(start, 'a', 0, 50, schedule, now)!;
+    expect(carryTheirs(start, mine, version(base()), schedule, now)).toBeNull();
   });
 });

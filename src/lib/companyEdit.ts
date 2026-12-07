@@ -17,6 +17,7 @@ import {
   type CompanyCalc,
   type SharedPayload,
 } from './sharedCalc';
+import { carryLatest, versionOf } from './savedEdit';
 import { toggleTracking, type TrackingPatch } from '../utils/advance';
 import { loadWeekendPref } from '../utils/defaults';
 import type { ScheduleSnapshot } from '../types';
@@ -63,15 +64,18 @@ export function editableCompanyIds(calcs: CompanyCalc[], retentionDays: number):
  * Write new content to a published calc, so everyone sees it, and keep this
  * device's copy in step: a member's copy follows (`copy`), the author's original
  * only notes the new Produzione version. Null when it wasn't written.
+ * `schedule`: the calc changed since `c` was read (another device, a count
+ * on the Produzione page) → those changes are carried over on it.
  */
 export async function saveCompanyPatch(
   c: CompanyCalc,
   patch: TrackingPatch,
   retentionDays: number,
+  schedule?: ScheduleSnapshot,
 ): Promise<{ calc: CompanyCalc; copy?: SavedCalculation } | null> {
   if (!patch.values) return null;
   const local = loadHistory(retentionDays).find((e) => e.sync?.id === c.id);
-  const payload: SharedPayload = {
+  const mine: SharedPayload = {
     v: 1,
     mode: c.payload.mode,
     values: patch.values,
@@ -80,6 +84,10 @@ export async function saveCompanyPatch(
     label: c.payload.label,
     snapshot: patch.snapshot,
   };
+  const payload =
+    (schedule &&
+      (await carryLatest(c.id, c.version, mine, versionOf(c.payload), schedule))) ||
+    mine;
   const token = local?.sync?.token;
   const version = token
     ? await updateSharedCalc(c.id, token, payload)
@@ -93,7 +101,7 @@ export async function saveCompanyPatch(
     updateProduction(local.id, { version, payload, seenAt: Date.now() }, retentionDays);
     return { calc };
   }
-  const updated = updateCalculation(local.id, patch, retentionDays);
+  const updated = updateCalculation(local.id, versionOf(payload), retentionDays);
   const sync: SyncMeta = { ...local.sync, version };
   updateSyncMeta(local.id, sync, retentionDays);
   return { calc, copy: updated ? { ...updated, sync } : undefined };
@@ -134,7 +142,7 @@ export async function toggleCompanyRunning(
     console.error('Failed to pause / start company calc', c.id, err);
   }
   if (!patch) return null;
-  return saveCompanyPatch(c, patch, retentionDays);
+  return saveCompanyPatch(c, patch, retentionDays, currentSchedule(current, company));
 }
 
 /**

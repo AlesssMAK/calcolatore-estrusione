@@ -11,12 +11,16 @@ import { currentSchedule } from './companyEdit';
 import {
   createSharedCalc,
   fetchCompanyCalcs,
+  fetchSharedCalc,
   setCompanyPublish,
   updateCompanyCalc,
   updateSharedCalc,
   type SharedPayload,
 } from './sharedCalc';
+import type { ScheduleSnapshot } from '../types';
 import { toggleTracking, type TrackingPatch } from '../utils/advance';
+import type { CalcVersion } from '../utils/calcDiff';
+import { carryTheirs } from '../utils/calcMerge';
 import { isFinished } from '../utils/companyReport';
 
 // The Salvati list's own actions (🔄, 🏭) — the same wherever the list is open:
@@ -35,39 +39,97 @@ export function payloadOf(entry: SavedCalculation): SharedPayload {
   };
 }
 
+/** A calc as the merge works on it. */
+export const versionOf = (
+  x: Pick<SharedPayload, 'values' | 'result' | 'completedRows' | 'snapshot'>,
+): CalcVersion => ({
+  values: x.values,
+  result: x.result,
+  completedRows: x.completedRows,
+  snapshot: x.snapshot,
+});
+
+/** Written: the new sync — and, the shared version having moved on meanwhile,
+ *  what was written instead (this device's change, theirs carried over). */
+export interface PushDone {
+  sync: SyncMeta;
+  merged?: SharedPayload;
+}
+
 /** A push to the shared document: 'detached' (a view-only follower's copy, its
- *  edits stay on this device), else the new sync once written (null when it
- *  wasn't). */
-export type SharedPush = 'detached' | Promise<SyncMeta | null>;
+ *  edits stay on this device), else what was written (null when nothing was). */
+export type SharedPush = 'detached' | Promise<PushDone | null>;
+
+/** What this device changed (`base` → `payload`) is about to be written over
+ *  the shared version: when that moved on since this device had it
+ *  (`version`) — a count set on the Produzione page, another device — what
+ *  was changed there is carried over first, so it isn't lost. Null: nothing
+ *  to carry (or the shared version couldn't be read: written as it is). */
+export async function carryLatest(
+  id: string,
+  version: number,
+  payload: SharedPayload,
+  base: CalcVersion,
+  schedule: ScheduleSnapshot,
+): Promise<SharedPayload | null> {
+  const latest = await fetchSharedCalc(id);
+  if (!latest || latest.version <= version) return null;
+  try {
+    const v = carryTheirs(base, versionOf(payload), versionOf(latest.payload), schedule);
+    if (!v) return null;
+    return {
+      ...payload,
+      values: v.values,
+      result: v.result,
+      completedRows: v.completedRows?.length ? v.completedRows : undefined,
+      snapshot: v.snapshot ?? payload.snapshot,
+    };
+  } catch (err) {
+    console.error('Failed to carry the shared changes over', id, err);
+    return null;
+  }
+}
 
 /**
  * Push a saved calc's new content to the shared document it's bound to; its
  * copy (`entryId`) notes the new version. A view-only follower can't write it:
  * the copy is detached instead, so the next pull doesn't overwrite its edits.
+ * `merge`: what this device had before the change (at `meta.version`) and
+ * the schedule it's worked on — what was changed there meanwhile is carried
+ * over (see carryLatest), and the copy takes that.
  */
 export function pushSavedToShared(
   meta: SyncMeta,
   payload: SharedPayload,
   entryId: string | undefined,
   retentionDays: number,
+  merge?: { base: CalcVersion | null; schedule: ScheduleSnapshot },
 ): SharedPush {
-  const write = meta.token
+  const token = meta.token;
+  const write = token
     ? // Author / link collaborator — via the secret token.
-      updateSharedCalc(meta.id, meta.token, payload)
+      (p: SharedPayload) => updateSharedCalc(meta.id, token, p)
     : meta.companyEditable
       ? // A member on an "editable by anyone" published calc — no token.
-        updateCompanyCalc(meta.id, payload)
+        (p: SharedPayload) => updateCompanyCalc(meta.id, p)
       : null;
   if (!write) {
     if (entryId) updateSyncMeta(entryId, undefined, retentionDays);
     return 'detached';
   }
-  return write.then((version) => {
+  return (async () => {
+    const merged = merge?.base
+      ? await carryLatest(meta.id, meta.version, payload, merge.base, merge.schedule)
+      : null;
+    const version = await write(merged ?? payload);
     if (version == null) return null;
     const next: SyncMeta = { ...meta, version };
-    if (entryId) updateSyncMeta(entryId, next, retentionDays);
-    return next;
-  });
+    if (entryId) {
+      if (merged) updateCalculation(entryId, versionOf(merged), retentionDays);
+      updateSyncMeta(entryId, next, retentionDays);
+    }
+    return { sync: next, merged: merged ?? undefined };
+  })();
 }
 
 /**
@@ -92,9 +154,13 @@ export function toggleSavedTracking(
   if (!patch) return null;
   const updated = updateCalculation(entry.id, patch, retentionDays);
   if (!updated) return null;
+  // (what it was before: what was changed in Produzione meanwhile is kept)
   const push =
     updated.sync && !isOriginal(updated.sync) && updated.values
-      ? pushSavedToShared(updated.sync, payloadOf(updated), updated.id, retentionDays)
+      ? pushSavedToShared(updated.sync, payloadOf(updated), updated.id, retentionDays, {
+          base: entry.values ? versionOf({ ...entry, values: entry.values }) : null,
+          schedule: currentSchedule(entry, company),
+        })
       : undefined;
   return { updated, push };
 }
