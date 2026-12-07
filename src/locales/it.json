@@ -114,6 +114,7 @@
     "blockOrders_one": "{{count}} ordine",
     "blockOrders_other": "{{count}} ordini",
     "moveBlock": "Trascina per spostare il blocco",
+    "addToBlock": "Aggiungi al Blocco {{n}}",
     "freeZone": "Nuovi Ordini",
     "freeZoneHint": "trascinali in un blocco: ne prendono i parametri. Qui restano in fondo alla coda.",
     "moveTitle": "Spostare nel Blocco {{n}}?",

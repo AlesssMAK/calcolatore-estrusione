@@ -114,6 +114,7 @@
     "blockOrders_one": "{{count}} pedido",
     "blockOrders_other": "{{count}} pedidos",
     "moveBlock": "Arrastrar para mover el bloque",
+    "addToBlock": "Añadir al Bloque {{n}}",
     "freeZone": "Nuevos Pedidos",
     "freeZoneHint": "arrástralos a un bloque: toman sus parámetros. Aquí quedan al final de la cola.",
     "moveTitle": "¿Mover al Bloque {{n}}?",
