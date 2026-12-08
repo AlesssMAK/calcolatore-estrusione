@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 /**
  * Text that horizontally scrolls (marquee) when it overflows its container, so
@@ -12,9 +12,12 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 function MarqueeText({
   text,
   className,
+  children,
 }: {
   text: string;
   className?: string;
+  /** Shown instead of the bare `text` (the same text, parts of it marked). */
+  children?: ReactNode;
 }) {
   'use no memo';
   const outerRef = useRef<HTMLSpanElement>(null);
@@ -50,7 +53,7 @@ function MarqueeText({
             : undefined
         }
       >
-        {text}
+        {children ?? text}
       </span>
     </span>
   );

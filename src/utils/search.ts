@@ -1,7 +1,7 @@
-// «Cerca» (the row of Lastre / Profili): what a calc and its orders are found
-// by — the order number, the product, the sizes, the calc's name — matched by
-// every word typed, anywhere in it, case and accents ignored; or, with the
-// «Filtri», each in its own field.
+// «Cerca»: what a calc and its orders are found by — the order number, the
+// product, the sizes, the calc's name — matched by every word typed, anywhere
+// in it, case and accents ignored; or only the order numbers, or only the
+// products (the two buttons by the field).
 
 /** Lowercase, no accents, "×" as "x": what's typed and what's searched alike. */
 export function normalizeText(text: string): string {
@@ -64,46 +64,36 @@ export function orderHaystack(o: SearchableOrder): string {
   );
 }
 
-/** The fields a search can be narrowed to («Filtri»): each looks only at its
- *  own — an order's number, its product, its sizes, the calc's name. */
-export type SearchField = 'orderNumber' | 'product' | 'size' | 'calc';
-export const SEARCH_FIELDS: SearchField[] = ['orderNumber', 'product', 'size', 'calc'];
+/** Where it looks: everywhere (an order's number, product and sizes — a calc
+ *  found among others by its name too), only the order numbers, or only the
+ *  products. */
+export type SearchMode = 'all' | 'orderNumber' | 'product';
 
-/** What's looked for: the words of the main field (anywhere), and each
- *  field's own words (all of them in that field). */
+/** What's looked for, and where. */
 export interface SearchQuery {
+  mode: SearchMode;
   words: string[];
-  fields: Partial<Record<SearchField, string[]>>;
+  /** A product picked from the list: that one only, not every name holding
+   *  its words ("Onda", not "Onda Plus"). */
+  exact?: string;
 }
 
-/** The query from the main field and the filters; null: nothing typed. */
+/** The query from what's typed; null: nothing typed. `products`: the list —
+ *  a name of it typed whole (or picked) is that product only. */
 export function buildQuery(
   text: string,
-  fields: Partial<Record<SearchField, string>> = {}
+  mode: SearchMode = 'all',
+  products: string[] = []
 ): SearchQuery | null {
-  const own: SearchQuery['fields'] = {};
-  for (const k of SEARCH_FIELDS) {
-    const w = searchWords(fields[k] ?? '');
-    if (w.length > 0) own[k] = w;
-  }
   const words = searchWords(text);
-  return words.length > 0 || Object.keys(own).length > 0
-    ? { words, fields: own }
-    : null;
+  if (words.length === 0) return null;
+  const exact = mode === 'product' && products.some(p => sameName(p, text));
+  return exact ? { mode, words, exact: text } : { mode, words };
 }
 
-/** Every word in it — none asked: anything goes. */
-const holds = (haystack: string, words: string[] | undefined) =>
-  !words || words.every(w => haystack.includes(w));
-
-const sizesHaystack = (o: SearchableOrder) => {
-  const sizes = sizesText(o);
-  return normalizeText(`${sizes} ${sizes.replace(/ × /g, 'x')}`);
-};
-
 /**
- * An order of the calc named `calcName` matches: each filter in its own field,
- * the main words anywhere in the order — and in the calc's name too, with
+ * An order matches: every word in its number / its product (the mode's), or
+ * anywhere in it — and in the name of its calc `calcName` too, with
  * `nameInWords` (a calc found among others, not the one open).
  */
 export function matchOrder(
@@ -112,15 +102,16 @@ export function matchOrder(
   calcName = '',
   nameInWords = false
 ): boolean {
-  const name = normalizeText(calcName);
-  return (
-    holds(name, q.fields.calc) &&
-    holds(normalizeText(o.orderNumber ?? ''), q.fields.orderNumber) &&
-    holds(normalizeText(o.productName ?? ''), q.fields.product) &&
-    holds(sizesHaystack(o), q.fields.size) &&
-    (q.words.length === 0 ||
-      holds(`${nameInWords ? name : ''} ${orderHaystack(o)}`, q.words))
-  );
+  if (q.mode === 'orderNumber') {
+    return matchesAll(normalizeText(o.orderNumber ?? ''), q.words);
+  }
+  if (q.mode === 'product') {
+    return q.exact
+      ? sameName(o.productName ?? '', q.exact)
+      : matchesAll(normalizeText(o.productName ?? ''), q.words);
+  }
+  const name = nameInWords ? normalizeText(calcName) : '';
+  return matchesAll(`${name} ${orderHaystack(o)}`, q.words);
 }
 
 /** How a calc matches: by its name alone (all of it — no order shown), or by
@@ -130,17 +121,78 @@ export function matchCalc<T extends SearchableOrder>(
   orders: T[],
   q: SearchQuery
 ): { orders: T[]; byName: boolean } | null {
-  const name = normalizeText(label);
-  if (!holds(name, q.fields.calc)) return null;
-  const byOrder = q.fields.orderNumber || q.fields.product || q.fields.size;
-  if (!byOrder && (q.words.length === 0 || matchesAll(name, q.words))) {
+  if (q.mode === 'all' && matchesAll(normalizeText(label), q.words)) {
     return { orders: [], byName: true };
   }
   const hits = orders.filter(o => matchOrder(o, q, label, true));
   return hits.length > 0 ? { orders: hits, byName: false } : null;
 }
 
-/** The products «Filtri › Prodotto» lists: every name once (case, accents and
+// A space next to "×": left out (once), so a size typed "200x2500" is found
+// in "200 × 2500".
+const byTimes = (text: string, at: number, end: number) =>
+  text.slice(0, at).trimEnd().endsWith('×') ||
+  text.slice(end).trimStart().startsWith('×');
+
+/** The text as searched — as it is, and with the spaces by "×" left out —
+ *  each of its letters pointing back to where it stands. */
+function searchedForms(text: string) {
+  return [false, true].map(tight => {
+    let norm = '';
+    const from: number[] = [];
+    const to: number[] = [];
+    let at = 0;
+    for (const ch of text) {
+      const end = at + ch.length;
+      if (!(tight && /\s/.test(ch) && byTimes(text, at, end))) {
+        const n = normalizeText(ch);
+        for (let k = 0; k < n.length; k++) {
+          norm += n[k];
+          from.push(at);
+          to.push(end);
+        }
+      }
+      at = end;
+    }
+    return { norm, from, to };
+  });
+}
+
+/**
+ * Where the words stand in `text` as shown — what to mark: [start, end)
+ * ranges, in order, those touching or a space apart joined. Case, accents and
+ * "×" aside, as the search reads it. All the words together where they are
+ * ("50 x 2000": that size, not each "x" and "50" about), else each of them.
+ */
+export function matchRanges(text: string, words: string[]): [number, number][] {
+  if (!text || words.length === 0) return [];
+  const forms = searchedForms(text);
+  const find = (w: string) =>
+    forms.flatMap(({ norm, from, to }) => {
+      const out: [number, number][] = [];
+      for (let k = norm.indexOf(w); w && k >= 0; k = norm.indexOf(w, k + 1)) {
+        out.push([from[k], to[k + w.length - 1]]);
+      }
+      return out;
+    });
+  const phrase = words.join(' ');
+  let ranges =
+    words.length > 1
+      ? [...find(phrase), ...find(phrase.replace(/(\d) ?x ?(?=\d)/g, '$1x'))]
+      : [];
+  if (ranges.length === 0) ranges = words.flatMap(find);
+  ranges.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const joined: [number, number][] = [];
+  for (const [start, end] of ranges) {
+    const last = joined[joined.length - 1];
+    if (last && text.slice(last[1], start).trim() === '') {
+      last[1] = Math.max(last[1], end);
+    } else joined.push([start, end]);
+  }
+  return joined;
+}
+
+/** The products «Cerca › Prodotto» lists: every name once (case, accents and
  *  spaces aside), in alphabetical order. */
 export function productOptions(names: (string | null | undefined)[]): string[] {
   const seen = new Map<string, string>();

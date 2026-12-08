@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -16,9 +17,9 @@ import { filterOptions, sameName } from '../utils/search';
 const LIST_MIN_W = 240;
 
 /**
- * A name typed by hand, or picked from the list (products: «Filtri › Prodotto»,
- * a new order in «Organizza»). The list opens with the field (or ▾ alone: no
- * keyboard on a phone) and narrows to what's typed.
+ * A name typed by hand, or picked from the list («Cerca» with its products).
+ * The list opens with the field (or ▼ alone: no keyboard on a phone) and
+ * narrows to what's typed; no options: a plain field.
  */
 export default function ComboField({
   label,
@@ -26,12 +27,22 @@ export default function ComboField({
   value,
   onChange,
   options,
+  openAll = 0,
+  inputRef,
+  autoFocus,
+  enterKeyHint,
 }: {
-  label: string;
+  /** Above the field; none: the placeholder names it. */
+  label?: string;
   placeholder: string;
   value: string;
   onChange: (v: string) => void;
   options: string[];
+  /** A new value: the whole list opens (asked from outside). */
+  openAll?: number;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  autoFocus?: boolean;
+  enterKeyHint?: 'search';
 }) {
   const { t } = useTranslation();
   const listId = useId();
@@ -39,6 +50,13 @@ export default function ComboField({
   const [active, setActive] = useState(-1);
   // Opened by ▼: the whole list, whatever is typed.
   const [all, setAll] = useState(false);
+  const [openAllSeen, setOpenAllSeen] = useState(openAll);
+  if (openAll !== openAllSeen) {
+    setOpenAllSeen(openAll);
+    setOpen(true);
+    setAll(true);
+    setActive(-1);
+  }
   const boxRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const shown = useMemo(
@@ -112,17 +130,23 @@ export default function ComboField({
 
   return (
     <div className="block min-w-0">
-      <label
-        htmlFor={`${listId}-in`}
-        className="mb-0.5 block truncate text-[11px] font-medium text-ink-soft sm:text-xs"
-      >
-        {label}
-      </label>
+      {label && (
+        <label
+          htmlFor={`${listId}-in`}
+          className="mb-0.5 block truncate text-[11px] font-medium text-ink-soft sm:text-xs"
+        >
+          {label}
+        </label>
+      )}
       <div ref={boxRef} className="relative">
         {/* 16px on a phone: an iPhone zooms the page on anything smaller. */}
         <input
+          ref={inputRef}
           id={`${listId}-in`}
           type="search"
+          autoFocus={autoFocus}
+          enterKeyHint={enterKeyHint}
+          aria-label={label ? undefined : placeholder}
           role="combobox"
           aria-expanded={listOpen}
           aria-controls={listId}
@@ -197,7 +221,7 @@ export default function ComboField({
             ref={listRef}
             id={listId}
             role="listbox"
-            aria-label={label}
+            aria-label={label ?? placeholder}
             style={place}
             className="z-60 overflow-y-auto rounded-md border border-neutral-200 bg-white py-1 shadow-lg"
           >
