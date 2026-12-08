@@ -20,7 +20,7 @@ import { ProductionIcon } from './components/ActionIcons';
 import Tabs from './components/Tabs';
 import SearchDialog from './components/SearchDialog';
 import ScheduleChart from './components/ScheduleChart';
-import type { ChartTarget } from './utils/chartModel';
+import { chartModel, type ChartTarget } from './utils/chartModel';
 import CalculatorForm from './components/CalculatorForm';
 import ResultsPanel from './components/ResultsPanel';
 import AdvanceBanner from './components/AdvanceBanner';
@@ -30,7 +30,7 @@ import CompareModal from './components/CompareModal';
 import type { CalcDiff, CalcVersion } from './utils/calcDiff';
 import { settleDiffs, type DiffSide } from './utils/calcMerge';
 import { revealJump } from './utils/tapToJump';
-import { activeStep } from './utils/formTiming';
+import { activeStep, resultNow } from './utils/formTiming';
 import { restamp, type Restamped } from './utils/restamp';
 import { completedTotals } from './utils/completedTotals';
 import {
@@ -453,6 +453,14 @@ function CalculatorApp() {
     then();
     window.history.scrollRestoration = 'auto';
   }, [chartOpen]);
+  // (its now: the result's, as the form shows it)
+  const chartOfResult = useMemo(
+    () =>
+      chartOpen && result
+        ? chartModel(result, completedRows, new Date(resultNow(result)))
+        : null,
+    [chartOpen, result, completedRows],
+  );
   // An order, a size or a pause of the chart: it in the form (its card
   // opened); a completed order: its result.
   const openFromChart = (target: ChartTarget) =>
@@ -1639,11 +1647,12 @@ function CalculatorApp() {
       {chartOpen &&
         (result ? (
           <ScheduleChart
-            result={result}
-            completed={completedRows}
+            lanes={[{ key: 'calc', model: chartOfResult }]}
             label={result.productName?.trim() || deriveLabel(withCompleted(result, completedRows))}
+            backLabel={t('chart.back')}
+            hint={t('chart.hint')}
             onBack={() => closeChart()}
-            onOpen={openFromChart}
+            onOpen={(_, target) => openFromChart(target)}
           />
         ) : (
           // (an address kept from before: nothing computed to show)
@@ -2045,6 +2054,7 @@ function App() {
             <Route path="/piramide" element={<PiramideRoute />} />
             <Route path="/marcatura" element={<MarcaturaRoute />} />
             <Route path="/produzione" element={<ProduzionePage />} />
+            <Route path="/produzione/grafico" element={<ProduzionePage />} />
             <Route path="/completati" element={<CompletatiPage />} />
             <Route path="*" element={<CalculatorRoute />} />
           </Routes>

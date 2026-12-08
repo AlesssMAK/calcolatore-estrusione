@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import OrderNumberTag from '../components/OrderNumberTag';
 import Header from '../components/Header';
 import PauseNowNote from '../components/PauseNowNote';
@@ -41,6 +41,8 @@ import {
 } from '../utils/companyReport';
 import { formatDateParts, formatShortDateTime } from '../utils/format';
 import MarqueeText from '../components/MarqueeText';
+import ScheduleChart, { type ChartLane } from '../components/ScheduleChart';
+import { chartModel } from '../utils/chartModel';
 
 /** How often the times / counts move on, and the list is read again (ms). */
 const TICK_MS = 30_000;
@@ -59,12 +61,15 @@ const REFRESH_MS = 60_000;
  * active-order modal, and it's paused / started again (⏸ / ▶) — taken off the
  * list (×) by its author or an admin. The calcs finished by now: a block of
  * their own at the bottom, this week's (from Monday only in Completati).
+ * «Grafico» (/produzione/grafico): every calc in production on one time
+ * scale, a lane each — one taken off it, an order found by its number.
  */
 export default function ProduzionePage() {
   const { t } = useTranslation();
   const { company, loading, settings } = useCatalog();
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, pathname, state } = useLocation();
+  const chartOpen = pathname === '/produzione/grafico';
   const [calcs, setCalcs] = useState<CompanyCalc[] | null>(null);
   const [now, setNow] = useState(() => new Date());
   // Now, the line's next closing, or a chosen day + time — as in the Report.
@@ -265,6 +270,45 @@ export default function ProduzionePage() {
     stashCompanyOpen(calc);
     navigate(`/${search}`);
   };
+  // «Grafico»: the calcs in production now (not the ones done), each as its
+  // plan runs on — a suspended one where it stopped, faded.
+  const chartLanes = useMemo((): ChartLane[] => {
+    if (!chartOpen || !calcs) return [];
+    return calcs
+      .filter((c) => !isFinished(c.payload, now))
+      .map((c) => {
+        const p = c.payload;
+        const frozen = !!p.values?.settings.frozen;
+        return {
+          key: c.id,
+          label: p.label || '—',
+          faded: frozen,
+          note: frozen ? `⏸ ${t('report.status.suspended')}` : undefined,
+          model: chartModel(p.result, p.completedRows ?? [], frozen ? p.result.startAt : now, {
+            followPlan: true,
+          }),
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [chartOpen, calcs, now, t]);
+  // (the button: with a calc in production now)
+  const inProduction = useMemo(
+    () => (calcs ?? []).some((c) => !isFinished(c.payload, now)),
+    [calcs, now],
+  );
+  const openChart = () => navigate(`/produzione/grafico${search}`, { state: { chart: true } });
+  const closeChart = () => {
+    if ((state as { chart?: boolean } | null)?.chart) navigate(-1);
+    else navigate(`/produzione${search}`, { replace: true });
+  };
+  // A tap on the chart: the calc in the calculator — on the order tapped.
+  const openFromChart = (id: string, orderId?: string) => {
+    const calc = calcs?.find((c) => c.id === id);
+    if (!calc) return;
+    stashCompanyOpen(calc, orderId ? [orderId] : undefined);
+    navigate(`/${search}`);
+  };
+
   const toggle = (id: string) =>
     setOpen((cur) => {
       const next = new Set(cur);
@@ -277,8 +321,30 @@ export default function ProduzionePage() {
     <div className="min-h-full bg-surface-alt">
       <Header title={t('production.title')} production="page" />
 
+      {chartOpen &&
+        (calcs !== null ? (
+          <ScheduleChart
+            lanes={chartLanes}
+            label={t('chart.lines', { count: chartLanes.length })}
+            backLabel={t('production.title')}
+            hint={t('chart.hintProduction')}
+            now={now}
+            filters
+            onBack={closeChart}
+            onOpen={(id, target) => openFromChart(id, target.orderId)}
+            onOpenLane={(id) => openFromChart(id)}
+          />
+        ) : !company && !loading ? (
+          // (no company: nothing to show — its page says why)
+          <Navigate to={`/produzione${search}`} replace />
+        ) : (
+          <p className="py-6 text-center text-sm text-ink-soft">{t('report.loading')}</p>
+        ))}
+
       {/* Phone: room at the bottom for the pinned buttons. */}
-      <main className="mx-auto max-w-3xl px-3 pt-4 pb-20 sm:px-4 sm:py-8">
+      <main
+        className={`mx-auto max-w-3xl px-3 pt-4 pb-20 sm:px-4 sm:py-8 ${chartOpen ? 'hidden' : ''}`}
+      >
         {company && <ReportFilters moment={moment} className="mb-3" />}
 
         {!company ? (
@@ -387,11 +453,14 @@ export default function ProduzionePage() {
           </>
         )}
         {/* Its buttons at the end, as the form's (pinned while out of view). */}
-        <PageActions
-          other="completati"
-          className="mt-6"
-          onPublished={() => setReloadKey((k) => k + 1)}
-        />
+        {!chartOpen && (
+          <PageActions
+            other="completati"
+            className="mt-6"
+            onPublished={() => setReloadKey((k) => k + 1)}
+            onChart={inProduction ? openChart : undefined}
+          />
+        )}
       </main>
 
       {startChoiceModal}

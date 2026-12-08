@@ -47,7 +47,20 @@
     "part": "{{k}}/{{of}}",
     "empty": "Nothing to show.",
     "hint": "Tap an order, a size or a pause: it opens in the calculation.",
-    "made": "Already made {{time}}"
+    "made": "Already made {{time}}",
+    "hintProduction": "Tap an order: it opens in the calculator. A calculation's name opens it.",
+    "findOrder": "Find Order Number",
+    "noMatch": "None",
+    "prev": "Previous",
+    "next": "Next",
+    "clear": "Clear",
+    "calcs": "Calculations on the chart",
+    "hideCalc": "Remove from the chart",
+    "showCalc": "Show on the chart",
+    "noneShown": "No calculation on the chart: tap one above.",
+    "openCalc": "Open in the calculator",
+    "lines_one": "{{count}} calculation in production",
+    "lines_other": "{{count}} calculations in production"
   },
   "settings": {
     "title": "Global Settings",

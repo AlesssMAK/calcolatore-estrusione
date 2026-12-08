@@ -12,7 +12,7 @@ import { publishSaved, toggleSavedTracking } from '../lib/savedEdit';
 import { isSupabaseConfigured } from '../lib/supabase';
 import SavedCalculationsButton from './SavedCalculationsButton';
 import SearchDialog from './SearchDialog';
-import { CalcIcon, CheckIcon, ProductionIcon, SearchIcon } from './ActionIcons';
+import { CalcIcon, CheckIcon, GanttIcon, ProductionIcon, SearchIcon } from './ActionIcons';
 import { floatBtnCls, type FloatPlacement } from './floatStyles';
 import { ScrollTopButton } from './ScrollTopButton';
 import { useStartChoice } from '../hooks/useStartChoice';
@@ -25,7 +25,8 @@ const btnCls =
  * calculator, Salvati (a saved calc opens in the calculator), the other page
  * and «Cerca» (the company's Produzione, as in the calculator: a calc found
  * opens there, on its orders that matched) — in a row when they fit, else a
- * full-width column. While they're out
+ * full-width column; on Produzione «Grafico» too (every calc in production on
+ * one time scale). While they're out
  * of view: pinned icons (a bottom bar on a phone, a rail on the right wider)
  * over the scroll-to-top. Salvati as the calculator's: 🔄 and 🏭 per calc too.
  */
@@ -33,12 +34,15 @@ export default function PageActions({
   other,
   className = '',
   onPublished,
+  onChart,
 }: {
   /** The other page's button. */
   other: 'produzione' | 'completati';
   className?: string;
   /** A calc was published / taken off from Salvati: the page rereads its list. */
   onPublished?: () => void;
+  /** «Grafico»: the calcs on the page on a time scale. */
+  onChart?: () => void;
 }) {
   const { t } = useTranslation();
   const { company, settings } = useCatalog();
@@ -139,6 +143,17 @@ export default function PageActions({
             {t('search.open')}
           </button>
         )}
+        {onChart && (
+          // (a column: the last one)
+          <button
+            type="button"
+            onClick={onChart}
+            className={`${btnCls} order-5 group-data-row/actions:order-0`}
+          >
+            <GanttIcon className="h-4 w-4" />
+            {t('chart.open')}
+          </button>
+        )}
       </div>
 
       {createPortal(
@@ -185,6 +200,17 @@ export default function PageActions({
                 className={floatBtnCls()}
               >
                 <SearchIcon />
+              </button>
+            )}
+            {onChart && (
+              <button
+                type="button"
+                onClick={onChart}
+                title={t('chart.open')}
+                aria-label={t('chart.open')}
+                className={floatBtnCls()}
+              >
+                <GanttIcon />
               </button>
             )}
           </div>
