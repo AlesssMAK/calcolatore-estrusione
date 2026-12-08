@@ -31,6 +31,24 @@
     "loading": "Loading…",
     "close": "Close"
   },
+  "chart": {
+    "open": "Chart",
+    "title": "Chart",
+    "back": "Calculation",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "orientation": "Orientation",
+    "horizontal": "Horizontal",
+    "vertical": "Vertical",
+    "now": "Now",
+    "stop": "Stopped",
+    "restarts": "Restarts {{when}}",
+    "until": "until {{when}}",
+    "part": "{{k}}/{{of}}",
+    "empty": "Nothing to show.",
+    "hint": "Tap an order, a size or a pause: it opens in the calculation.",
+    "made": "Already made {{time}}"
+  },
   "settings": {
     "title": "Global Settings",
     "startMode": {

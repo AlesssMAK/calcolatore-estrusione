@@ -31,6 +31,24 @@
     "loading": "Cargando…",
     "close": "Cerrar"
   },
+  "chart": {
+    "open": "Gráfico",
+    "title": "Gráfico",
+    "back": "Cálculo",
+    "zoomIn": "Ampliar",
+    "zoomOut": "Reducir",
+    "orientation": "Orientación",
+    "horizontal": "Horizontal",
+    "vertical": "Vertical",
+    "now": "Ahora",
+    "stop": "Parada",
+    "restarts": "Se reanuda {{when}}",
+    "until": "hasta {{when}}",
+    "part": "{{k}}/{{of}}",
+    "empty": "Nada que mostrar.",
+    "hint": "Toca un pedido, una medida o una pausa: se abre en el cálculo.",
+    "made": "Ya producido {{time}}"
+  },
   "settings": {
     "title": "Ajustes Globales",
     "startMode": {

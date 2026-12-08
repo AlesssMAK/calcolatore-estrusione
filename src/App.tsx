@@ -13,11 +13,14 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
 } from 'react-router-dom';
 import Header from './components/Header';
 import { ProductionIcon } from './components/ActionIcons';
 import Tabs from './components/Tabs';
 import SearchDialog from './components/SearchDialog';
+import ScheduleChart from './components/ScheduleChart';
+import type { ChartTarget } from './utils/chartModel';
 import CalculatorForm from './components/CalculatorForm';
 import ResultsPanel from './components/ResultsPanel';
 import AdvanceBanner from './components/AdvanceBanner';
@@ -201,6 +204,11 @@ function computeActive(
 function CalculatorApp() {
   const { t, i18n } = useTranslation();
   const { settings, company } = useCatalog();
+  const location = useLocation();
+  const navigate = useNavigate();
+  // «Grafico» (/grafico): the calc on a time scale, over the form — which
+  // stays as it is underneath (hidden), to come back to.
+  const chartOpen = location.pathname === '/grafico';
   // ▶ on a paused calc while the line is off / warming up: now or next shift?
   const { ask: askStart, modal: startChoiceModal } = useStartChoice();
   // The company's name rides along in the address (the install's name on
@@ -419,6 +427,60 @@ function CalculatorApp() {
       revealJump(ids.map((id) => `[data-order-card="${CSS.escape(id)}"]`).join(', '));
     }
   }, [revealOrder]);
+
+  // «Grafico»: opened from the results; back where the page was — or, from a
+  // tap on it, on what was tapped in the form.
+  const afterChartRef = useRef<(() => void) | null>(null);
+  const openChart = () => {
+    const y = window.scrollY;
+    afterChartRef.current = () => window.scrollTo({ top: y });
+    // The way back puts the page where it says (not the browser: it would
+    // undo a jump to what was tapped).
+    window.history.scrollRestoration = 'manual';
+    navigate(`/grafico${location.search}`, { state: { chart: true } });
+  };
+  const closeChart = (then?: () => void) => {
+    if (then) afterChartRef.current = then;
+    if ((location.state as { chart?: boolean } | null)?.chart) navigate(-1);
+    else navigate(`/${location.search}`, { replace: true });
+  };
+  // (the browser's ← too)
+  useLayoutEffect(() => {
+    if (chartOpen) return;
+    const then = afterChartRef.current;
+    afterChartRef.current = null;
+    if (!then) return;
+    then();
+    window.history.scrollRestoration = 'auto';
+  }, [chartOpen]);
+  // An order, a size or a pause of the chart: it in the form (its card
+  // opened); a completed order: its result.
+  const openFromChart = (target: ChartTarget) =>
+    closeChart(() => {
+      const { orderId, formIdx } = target;
+      if (formIdx == null) {
+        openResultCard(orderId);
+        return;
+      }
+      if (target.kind === 'order') {
+        openOrderInForm(orderId);
+        return;
+      }
+      const size = target.sizeIdx != null ? `#size-${formIdx}-${target.sizeIdx}` : null;
+      const pause =
+        target.kind === 'pause'
+          ? `[data-pause-card="${formIdx}${target.sizeIdx != null ? `-${target.sizeIdx}` : ''}"]`
+          : null;
+      if (size) openOrdersInForm([orderId]);
+      // (after the card opens and comes on screen)
+      window.requestAnimationFrame(() =>
+        window.requestAnimationFrame(() => {
+          if (!(pause && revealJump(pause)) && !(size && revealJump(size))) {
+            openOrderInForm(orderId);
+          }
+        }),
+      );
+    });
 
   const clearRestored = () => {
     setRestoredEntry(null);
@@ -1574,10 +1636,24 @@ function CalculatorApp() {
     <div className="min-h-full bg-surface-alt">
       <Header production="calculator" />
 
+      {chartOpen &&
+        (result ? (
+          <ScheduleChart
+            result={result}
+            completed={completedRows}
+            label={result.productName?.trim() || deriveLabel(withCompleted(result, completedRows))}
+            onBack={() => closeChart()}
+            onOpen={openFromChart}
+          />
+        ) : (
+          // (an address kept from before: nothing computed to show)
+          <Navigate to={`/${location.search}`} replace />
+        ))}
+
       <main
         className={`mx-auto max-w-6xl px-3 py-4 sm:px-4 sm:py-8 ${
           viewFrozen ? 'calc-frozen' : ''
-        }`}
+        } ${chartOpen ? 'hidden' : ''}`}
       >
         <Tabs
           value={mode}
@@ -1654,6 +1730,7 @@ function CalculatorApp() {
               formHasEditsRef.current = fn;
             }}
             freshen={freshen}
+            chartOpen={chartOpen}
             openResultFor={openResultFor}
             revealOrder={revealOrder}
             onRevealOrders={openOrdersInForm}
@@ -1786,6 +1863,7 @@ function CalculatorApp() {
                     : undefined
                 }
                 onOpenOrder={openOrderInForm}
+                onOpenChart={openChart}
                 reveal={revealResult}
                 // The size in production (a tracked calc): the only one that
                 // shows what's made of it. (activeLoc counts in result.rows —
@@ -1881,7 +1959,11 @@ function CalculatorApp() {
         </div>
       )}
 
-      <footer className="no-print mx-auto max-w-6xl px-4 py-6 text-center text-xs text-ink-soft">
+      <footer
+        className={`no-print mx-auto max-w-6xl px-4 py-6 text-center text-xs text-ink-soft ${
+          chartOpen ? 'hidden' : ''
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           {settings.showPiramide && (
             <Link

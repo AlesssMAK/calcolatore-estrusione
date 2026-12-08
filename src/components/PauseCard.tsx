@@ -163,6 +163,8 @@ function PauseCard({
 
   return (
     <div
+      // («Grafico»: a tap on the pause comes here)
+      data-pause-card={sizeIdx == null ? String(idx) : `${idx}-${sizeIdx}`}
       className="rounded-lg border py-2 pr-1 pl-2 sm:pl-3"
       style={{ backgroundColor: `${hex}14`, borderColor: `${hex}66` }}
     >

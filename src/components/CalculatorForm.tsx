@@ -145,6 +145,8 @@ interface Props {
   /** «Cerca» (with the form's buttons): this calc and the company's
    *  Produzione. */
   onSearch?: () => void;
+  /** «Grafico» over the form (hidden under it): no pinned buttons. */
+  chartOpen?: boolean;
   /** A company calc published "view only" that this device can't edit: no
    *  modification controls, inputs locked, and "Calcola" becomes "Aggiungi ai
    *  Salvati" (an editable copy). */
@@ -194,6 +196,7 @@ function CalculatorForm({
   registerGetValues,
   registerHasEdits,
   freshen,
+  chartOpen,
   activeLoc,
   openResultFor,
   revealOrder,
@@ -914,7 +917,7 @@ function CalculatorForm({
       )}
 
       <FloatingActions
-        visible={showFloating}
+        visible={showFloating && !chartOpen}
         formId={FORM_ID}
         onCalculate={armCalculate}
         calcDisabled={noOrders}
