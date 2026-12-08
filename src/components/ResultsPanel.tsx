@@ -19,6 +19,7 @@ import { buildResultPdfBlob, hasProgress } from '../lib/resultPdf';
 import { useMenuPlacement } from '../hooks/useMenuPlacement';
 import OrderNumberTag from './OrderNumberTag';
 import MarqueeText from './MarqueeText';
+import { GanttIcon } from './ActionIcons';
 import { isJumpTap, notePress } from '../utils/tapToJump';
 import { blockSpans, sizeGroupEnds, type SpanTotal } from '../utils/spanTotals';
 import PauseStrip from './PauseStrip';
@@ -93,6 +94,8 @@ interface Props {
   onComplete?: (orderId: string, sizeIdx?: number) => void;
   /** A tap on an order's result: the order in the form. */
   onOpenOrder?: (orderId: string) => void;
+  /** «Grafico»: the calc on a time scale. */
+  onOpenChart?: () => void;
   /** A tracked calc: the size in production. Only it shows what's made of it
    *  and its times per pallet — not every size of its order. */
   active?: { orderId: string; sizeIdx: number } | null;
@@ -101,7 +104,15 @@ interface Props {
   reveal?: { id: string; n: number } | null;
 }
 
-function ResultsPanel({ result, mode, onComplete, onOpenOrder, active, reveal }: Props) {
+function ResultsPanel({
+  result,
+  mode,
+  onComplete,
+  onOpenOrder,
+  onOpenChart,
+  active,
+  reveal,
+}: Props) {
   const { t, i18n } = useTranslation();
   // A size's produced block / per-pallet times: in a tracked calc only the
   // size in production's (else every size's, as entered).
@@ -695,6 +706,16 @@ function ResultsPanel({ result, mode, onComplete, onOpenOrder, active, reveal }:
           )}
         </div>
         <div className="no-print flex flex-wrap gap-2">
+          {onOpenChart && (
+            <button
+              type="button"
+              onClick={onOpenChart}
+              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-ink shadow-sm transition hover:border-brand-500 hover:text-brand-600"
+            >
+              <GanttIcon className="h-4 w-4 text-brand-600" />
+              {t('chart.open')}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => window.print()}

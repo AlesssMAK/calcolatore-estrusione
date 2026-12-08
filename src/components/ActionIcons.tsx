@@ -196,6 +196,15 @@ export function SearchIcon({ className = 'h-5 w-5' }: IconProps) {
   );
 }
 
+/** Bars on a time line — «Grafico» (turned: the time running down). */
+export function GanttIcon({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4 6h7M9 12h9M6 18h8" strokeWidth={3} />
+    </svg>
+  );
+}
+
 /** "#" — an order number. */
 export function HashIcon({ className = 'h-5 w-5' }: IconProps) {
   return (
