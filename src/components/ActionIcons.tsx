@@ -196,6 +196,25 @@ export function SearchIcon({ className = 'h-5 w-5' }: IconProps) {
   );
 }
 
+/** "#" — an order number. */
+export function HashIcon({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16" />
+    </svg>
+  );
+}
+
+/** A box — a product. */
+export function BoxIcon({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M21 8 12 3 3 8v8l9 5 9-5V8z" />
+      <path d="m3 8 9 5 9-5M12 13v8" />
+    </svg>
+  );
+}
+
 /** Three corner squares — a QR code (the marker's marking). */
 export function QrIcon({ className = 'h-5 w-5' }: IconProps) {
   return (
