@@ -47,7 +47,20 @@
     "part": "{{k}}/{{of}}",
     "empty": "Niente da mostrare.",
     "hint": "Tocca un ordine, una misura o una pausa: si apre nel calcolo.",
-    "made": "Già prodotto {{time}}"
+    "made": "Già prodotto {{time}}",
+    "hintProduction": "Tocca un ordine: si apre nel calcolatore. Il nome di un calcolo lo apre.",
+    "findOrder": "Cerca Numero Ordine",
+    "noMatch": "Nessuno",
+    "prev": "Precedente",
+    "next": "Successivo",
+    "clear": "Cancella",
+    "calcs": "Calcoli sul grafico",
+    "hideCalc": "Togli dal grafico",
+    "showCalc": "Mostra sul grafico",
+    "noneShown": "Nessun calcolo sul grafico: toccane uno qui sopra.",
+    "openCalc": "Apri nel calcolatore",
+    "lines_one": "{{count}} calcolo in produzione",
+    "lines_other": "{{count}} calcoli in produzione"
   },
   "settings": {
     "title": "Impostazioni Globali",

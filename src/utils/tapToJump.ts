@@ -50,13 +50,16 @@ export function revealJump(selector: string): boolean {
   );
   if (els.length === 0) return false;
   els[0].scrollIntoView({ block: 'start' });
-  for (const el of els) {
-    el.classList.remove('jump-flash');
-    void el.offsetWidth; // restart the animation
-    el.classList.add('jump-flash');
-    el.addEventListener('animationend', () => el.classList.remove('jump-flash'), {
-      once: true,
-    });
-  }
+  for (const el of els) flashJump(el);
   return true;
+}
+
+/** The flash of an element jumped to. */
+export function flashJump(el: HTMLElement): void {
+  el.classList.remove('jump-flash');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('jump-flash');
+  el.addEventListener('animationend', () => el.classList.remove('jump-flash'), {
+    once: true,
+  });
 }

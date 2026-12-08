@@ -121,6 +121,21 @@ describe('the order in production', () => {
     // not brought up to now (a plan with some made): as it is
     expect(chartModel(r, [done], fri(12))!.pieces[1].made).toBeUndefined();
   });
+
+  it('a published plan runs on: what ends by now is made, the one on the line up to now', () => {
+    const r = plan([
+      { id: 'a', speedMPerMin: 1, sizes: [{ sheets: 60, length: 1000 }] },
+      { id: 'b', speedMPerMin: 1, sizes: [{ sheets: 60, length: 1000 }] },
+      { id: 'c', speedMPerMin: 1, sizes: [{ sheets: 60, length: 1000 }] },
+    ]);
+    const m = chartModel(r, [], fri(9, 20), { followPlan: true })!;
+    expect(m.pieces.map((p) => p.done)).toEqual([true, false, false]);
+    expect(m.pieces[1].made).toEqual({ start: fri(9), end: fri(9, 20), minutes: 20 });
+    expect(m.pieces[1].start).toEqual(fri(9));
+    expect(m.pieces[2].made).toBeUndefined();
+    // (not following it: as it was computed)
+    expect(chartModel(r, [], fri(9, 20))!.pieces.map((p) => p.done)).toEqual([false, false, false]);
+  });
 });
 
 describe('pauses, blocks, stops', () => {

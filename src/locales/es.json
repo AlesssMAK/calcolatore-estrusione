@@ -47,7 +47,20 @@
     "part": "{{k}}/{{of}}",
     "empty": "Nada que mostrar.",
     "hint": "Toca un pedido, una medida o una pausa: se abre en el cálculo.",
-    "made": "Ya producido {{time}}"
+    "made": "Ya producido {{time}}",
+    "hintProduction": "Toca un pedido: se abre en la calculadora. El nombre de un cálculo lo abre.",
+    "findOrder": "Buscar Número de Pedido",
+    "noMatch": "Ninguno",
+    "prev": "Anterior",
+    "next": "Siguiente",
+    "clear": "Borrar",
+    "calcs": "Cálculos en el gráfico",
+    "hideCalc": "Quitar del gráfico",
+    "showCalc": "Mostrar en el gráfico",
+    "noneShown": "Ningún cálculo en el gráfico: toca uno arriba.",
+    "openCalc": "Abrir en la calculadora",
+    "lines_one": "{{count}} cálculo en producción",
+    "lines_other": "{{count}} cálculos en producción"
   },
   "settings": {
     "title": "Ajustes Globales",

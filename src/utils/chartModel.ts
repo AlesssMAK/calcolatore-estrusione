@@ -158,15 +158,28 @@ function subtract(spans: Span[], cut: Span[]): Span[] {
     .map((s) => ({ start: new Date(s.start), end: new Date(s.end) }));
 }
 
+/** Minutes of `r` made between `from` and `to` (its production windows; none
+ *  kept: the clock's). */
+function madeBetween(r: ScheduledOrder, from: number, to: number): number {
+  if (!r.segments?.length) return (to - from) / MIN;
+  return r.segments.reduce(
+    (m, s) => m + Math.max(0, Math.min(t(s.end), to) - Math.max(t(s.start), from)) / MIN,
+    0,
+  );
+}
+
 /**
  * The chart of a calc: `result` (the orders in the form) and `completed`
  * (those already made, with the times they ran). `now`: the result's now —
- * the order in production then starts with what's made of it.
+ * the order in production then starts with what's made of it. `followPlan`
+ * (a calc published to Produzione: its plan runs on as time passes): what
+ * ends by `now` is made, the order on the line made up to it.
  */
 export function chartModel(
   result: Pick<ScheduleResult, 'rows' | 'startAt' | 'endAt' | 'stops' | 'hold'>,
   completed: ScheduledOrder[] = [],
   now?: Date,
+  { followPlan = false }: { followPlan?: boolean } = {},
 ): ChartModel | null {
   const live = result.rows.filter((r) => !r.completed);
   const rows = [...completed, ...live];
@@ -239,19 +252,32 @@ export function chartModel(
     };
   });
 
+  // A published plan runs on: what ends by now is made.
+  const at = now ? t(now) : null;
+  if (followPlan && at != null) {
+    for (const p of pieces) if (!p.done && p.formIdx != null && t(p.end) <= at) p.done = true;
+  }
   // The order in production (it starts now, some of it made): what's made
-  // of it, right before — after the orders made, as it ran.
+  // of it, right before — after the orders made, as it ran; following the
+  // plan, up to now too.
   const running = pieces
     .filter((p) => !p.done && p.formIdx != null && !(p.part && p.part.k > 1))
     .sort((a, b) => t(a.start) - t(b.start))[0];
   const runningRow = running ? rows[running.n - 1] : undefined;
-  if (running && runningRow && now && Math.abs(t(runningRow.start) - t(now)) < 2 * MIN) {
-    const madeMin = runningRow.productionMinutes - runningRow.remainingMinutes;
-    const before = completed.map((r) => t(r.gapEnd ?? r.end)).filter((e) => e <= t(now));
-    const from = Math.max(t(running.start) - madeMin * MIN, ...before);
-    if (madeMin >= 0.5 && from < t(running.start)) {
-      running.made = { start: new Date(from), end: running.start, minutes: madeMin };
-      running.start = new Date(from);
+  const onLine =
+    !!running &&
+    !!runningRow &&
+    at != null &&
+    (followPlan ? t(running.start) <= at : Math.abs(t(runningRow.start) - at) < 2 * MIN);
+  if (onLine) {
+    const before0 = Math.max(0, runningRow.productionMinutes - runningRow.remainingMinutes);
+    const ended = completed.map((r) => t(r.gapEnd ?? r.end)).filter((e) => e <= at);
+    const from = Math.max(t(running.start) - before0 * MIN, ...ended);
+    const upTo = followPlan ? at : t(running.start);
+    const minutes = before0 + (followPlan ? madeBetween(runningRow, t(running.start), at) : 0);
+    if (minutes >= 0.5 && from < upTo) {
+      running.made = { start: new Date(from), end: new Date(upTo), minutes };
+      running.start = new Date(Math.min(from, t(running.start)));
     }
   }
 
