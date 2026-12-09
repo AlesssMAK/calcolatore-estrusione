@@ -20,6 +20,7 @@ import {
   type ChartModel,
   type ChartPiece,
   type ChartSection,
+  type ChartStop,
   type ChartTarget,
 } from '../utils/chartModel';
 import { formatDayParts, formatDuration, formatSpan } from '../utils/format';
@@ -51,6 +52,8 @@ const INSET = 2;
 /** Down the page, an order narrower than this (px): its words written down
  *  it, beside its sizes. */
 const NARROW = 200;
+/** How deep an order's torn edge is (where the line stands still; px). */
+const TEAR = 6;
 
 /** A group's fill (Order.sizeGroupStyle.fill). */
 const GROUP_FILL = ['', 'bg-pink-50', 'bg-amber-50', 'bg-green-50'];
@@ -115,12 +118,17 @@ export default function ScheduleChart({
     const p = formatDayParts(d, lang, true);
     return `${p.day} ${p.date} ${p.time}`;
   };
-  /** From when to when: «08:00–10:30», the end's day when it's another. */
-  const fromTo = (a: Date, b: Date) => {
-    const e = formatDayParts(b, lang, true);
-    const end = a.toDateString() === b.toDateString() ? e.time : `${e.day} ${e.time}`;
-    return `${formatDayParts(a, lang, true).time}–${end}`;
+  /** A moment with its day: «lun 05:43». */
+  const dayTime = (d: Date | number) => {
+    const p = formatDayParts(new Date(d), lang, true);
+    return `${p.day} ${p.time}`;
   };
+  /** From when to when: «08:00 → 10:30»; over midnight, each with its day
+   *  («lun 21:55 → mar 06:00»). */
+  const fromTo = (a: Date, b: Date) =>
+    a.toDateString() === b.toDateString()
+      ? `${formatDayParts(a, lang, true).time} → ${formatDayParts(b, lang, true).time}`
+      : `${dayTime(a)} → ${dayTime(b)}`;
   const [openedAt] = useState(() => new Date());
   const now = nowProp ?? openedAt;
 
@@ -619,7 +627,7 @@ export default function ScheduleChart({
     const x = crossOf(m);
     if (horizontal) {
       // (a line more: what's made of the one on the line)
-      return { x, head: m.pieces.some((p) => p.made) ? 50 : 36, side: 0, strip: false };
+      return { x, head: 50, side: 0, strip: false };
     }
     const width = laneW - x.mainAt - V.gap;
     const strip = width < NARROW;
@@ -670,90 +678,63 @@ export default function ScheduleChart({
       .filter(Boolean)
       .join('\n');
 
+  /** Where the line stands still in an order (drawn long enough to see):
+   *  the order is torn there. */
+  const cutsOf = (p: ChartPiece, stops: ChartStop[]) =>
+    stops
+      .map((s) => ({
+        a: Math.max(s.start.getTime(), p.start.getTime()),
+        b: Math.min(s.end.getTime(), p.end.getTime()),
+      }))
+      .filter(({ a, b }) => b > a && P(b) - P(a) >= 4)
+      .sort((u, v) => u.a - v.a);
+  /** A torn edge's teeth: at the start (`before`) / the end (`after`) of a
+   *  piece of an order, `teeth` of them across it. */
+  const tornClip = (before: boolean, after: boolean, teeth: number) => {
+    if (!before && !after) return undefined;
+    const n = 2 * teeth;
+    const at = (j: number) => `${((j / n) * 100).toFixed(2)}%`;
+    const steps = (from: number, to: number) =>
+      Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => (from < to ? from + i : from - i));
+    const pts = horizontal
+      ? [
+          // the end (right): down; the start (left): up
+          ...(after
+            ? steps(0, n).map((j) => `${j % 2 ? '100%' : `calc(100% - ${TEAR}px)`} ${at(j)}`)
+            : ['100% 0%', '100% 100%']),
+          ...(before ? steps(n, 0).map((j) => `${j % 2 ? '0px' : `${TEAR}px`} ${at(j)}`) : ['0% 100%', '0% 0%']),
+        ]
+      : [
+          // the start (top): rightwards; the end (bottom): leftwards
+          ...(before ? steps(0, n).map((j) => `${at(j)} ${j % 2 ? '0px' : `${TEAR}px`}`) : ['0% 0%', '100% 0%']),
+          ...(after
+            ? steps(n, 0).map((j) => `${at(j)} ${j % 2 ? '100%' : `calc(100% - ${TEAR}px)`}`)
+            : ['100% 100%', '0% 100%']),
+        ];
+    return `polygon(${pts.join(', ')})`;
+  };
+
   /** An order: a red figure (green, done), its sizes white boxes in it, each
    *  with its time; its number, product, from when to when over them (across)
-   *  or beside them (down the page) — staying in view along a long one. */
-  const piece = (lane: string, look: Look, p: ChartPiece) => {
+   *  or beside them (down the page) — staying in view along a long one. Torn
+   *  where the line stands still: a piece of it each side, the next saying
+   *  when it goes on. */
+  const piece = (lane: string, look: Look, p: ChartPiece, stops: ChartStop[]) => {
     const { x } = look;
-    const p0 = P(p.start);
-    const p1 = P(p.end);
-    // (a gap between two orders' figures)
-    const g = Math.min(FIG_GAP / 2, (p1 - p0) / 4);
-    const o0 = p0 + g;
-    const len = p1 - p0 - 2 * g;
-    /** Where a moment is in the figure. */
-    const at = (d: Date) => P(d) - o0;
     const found = searching && lit.has(`${lane}|${p.orderId}`);
     const made = p.made ? `✓ ${t('chart.made', { time: dur(p.made.minutes) })}` : '';
-    const m1 = p.made ? Math.min(at(p.made.end), len) : 0;
-    // Its size groups, each a frame round its sizes.
-    const frames: ChartSection[][] = [];
-    for (const s of p.sections) {
-      const last = frames[frames.length - 1];
-      if (s.group && last && last[0].group === s.group) last.push(s);
-      else if (s.group) frames.push([s]);
-      else frames.push([]);
-    }
+    const ms = (d: Date) => d.getTime();
 
-    /** A size's white box from `a` to `b` in the figure: as many of its
-     *  words as it has room for (`words(lines)`). */
-    const sizeBox = (
-      key: string | number,
-      a: number,
-      b: number,
-      words: (lines: number) => string[],
-      opts: { chart?: string; title?: string; fill?: string } = {},
-    ) => {
-      const c0 = Math.max(a + 1.5, INSET);
-      const c1 = Math.max(Math.min(b - 1.5, len - INSET), c0 + 1);
-      const tall = horizontal ? H.main - look.head - INSET : c1 - c0;
-      const lines = horizontal && c1 - c0 < 18 ? [] : words(Math.floor((tall - 3) / 13));
-      return (
-        <div
-          key={key}
-          data-chart={opts.chart}
-          role={opts.chart ? 'button' : undefined}
-          tabIndex={opts.chart ? 0 : undefined}
-          title={opts.title}
-          className={`absolute overflow-clip rounded px-1 pt-0.5 ${opts.fill || 'bg-white'} ${
-            opts.chart ? 'hover:bg-brand-50 focus-visible:bg-brand-50 focus-visible:outline-none' : ''
-          }`}
-          style={
-            horizontal
-              ? { left: c0, width: c1 - c0, top: look.head, bottom: INSET }
-              : { top: c0, height: c1 - c0, left: look.side, right: INSET }
-          }
-        >
-          {lines.length > 0 && (
-            // (staying in view along a long one)
-            <div
-              className={horizontal ? 'sticky left-0 w-max max-w-full' : 'sticky'}
-              style={horizontal ? undefined : { top: top0 + 2 }}
-            >
-              {lines.map((w, k) => (
-                <div
-                  key={k}
-                  className={`truncate leading-[13px] ${
-                    k === 0
-                      ? 'text-[11px] font-semibold text-ink'
-                      : 'text-[10px] text-ink-soft tabular-nums sm:text-[11px]'
-                  }`}
-                >
-                  {w}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      );
-    };
-    /** A size's words: its measure, from when to when, how long. */
-    const sizeWords = (s: ChartSection) => (lines: number) => {
-      const span = fromTo(s.start, s.end);
-      const long = dur(s.minutes);
-      if (horizontal || look.strip || lines >= 3) return [s.label, span, long].slice(0, Math.max(lines, 0));
-      return lines === 2 ? [`${s.label} · ${long}`, span] : lines === 1 ? [`${s.label} · ${long}`] : [];
-    };
+    // Its pieces: between the stops.
+    const parts: { f0: number; f1: number }[] = [];
+    let from = ms(p.start);
+    for (const c of cutsOf(p, stops)) {
+      if (c.a > from) parts.push({ f0: from, f1: c.a });
+      from = Math.max(from, c.b);
+    }
+    if (ms(p.end) > from) parts.push({ f0: from, f1: ms(p.end) });
+    if (parts.length === 0) parts.push({ f0: ms(p.start), f1: ms(p.end) });
+    const teeth = horizontal ? 8 : Math.max(6, Math.round((laneW - x.mainAt - V.gap) / 14));
 
     const badge = (
       <span
@@ -768,7 +749,11 @@ export default function ScheduleChart({
     const number =
       p.orderNumber &&
       (found ? <mark className="rounded-sm bg-amber-300 px-0.5 text-ink">{p.orderNumber}</mark> : p.orderNumber);
-    const timing = `${fromTo(p.start, p.end)} · ${dur(p.minutes)}`;
+    // When it starts and ends (each with its day), how long it's made for.
+    const startsAt = t('chart.from', { when: dayTime(p.start) });
+    const endsAt = t('chart.to', { when: dayTime(p.end) });
+    const range = `${startsAt} → ${endsAt}`;
+    const work = t('chart.work', { time: dur(p.minutes) });
     // Its number and product in a line.
     const title = (
       <div className="flex min-w-0 items-center gap-1 leading-4">
@@ -788,128 +773,267 @@ export default function ScheduleChart({
       </div>
     );
 
-    let words: ReactNode;
-    if (horizontal) {
-      words = (
-        <div className="sticky left-0 w-max max-w-full px-1.5 pt-1 text-white">
-          {title}
-          {line(timing)}
-          {made && line(made, true)}
-        </div>
-      );
-    } else if (look.strip) {
-      // Little room across: written along the lane, read from below (as the
-      // days' and the blocks' names).
-      words = len >= 24 && (
-        <div className="absolute top-0 bottom-0 left-0 overflow-clip" style={{ width: look.side }}>
-          <div
-            className="sticky max-h-full px-px py-1 text-white"
-            style={{ top: top0, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-          >
-            {title}
-            {line(p.made ? `${timing} · ✓ ${dur(p.made.minutes)}` : timing)}
-          </div>
-        </div>
-      );
-    } else {
-      // Beside its sizes, a line under another — as many as it has room for.
-      const rows: [number, ReactNode][] = [
-        [
-          16,
-          <div className="flex min-w-0 items-center gap-1 leading-4">
-            {badge}
-            <span className="truncate text-[13px] font-bold">{p.orderNumber ? number : p.product}</span>
-          </div>,
-        ],
-        ...(p.orderNumber && p.product
-          ? [[14, <div className="truncate text-[11px] leading-[14px] font-medium">{p.product}</div>] as [number, ReactNode]]
-          : []),
-        [14, line(fromTo(p.start, p.end))],
-        [14, line(dur(p.minutes))],
-        // (in two lines, when it's narrow)
-        ...(made
-          ? [[28, <div className="text-[11px] leading-[14px] font-semibold">{made}</div>] as [number, ReactNode]]
-          : []),
-      ];
-      let room = len - 6;
-      const fit: ReactNode[] = [];
-      for (const [h, el] of rows) {
-        if (h > room) break;
-        room -= h;
-        fit.push(el);
+    return parts.map(({ f0, f1 }, k) => {
+      const before = k > 0;
+      const after = k < parts.length - 1;
+      const p0 = P(f0);
+      const p1 = P(f1);
+      // (a gap between two orders' figures; none where it's torn)
+      const g = Math.min(FIG_GAP / 2, (p1 - p0) / 4);
+      const o0 = p0 + (before ? 0 : g);
+      const len = p1 - (after ? 0 : g) - o0;
+      /** Where a moment is in the figure. */
+      const at = (d: Date | number) => P(d) - o0;
+      // Its sizes in this piece.
+      const secs = p.sections.flatMap((s) => {
+        const a = Math.max(ms(s.start), f0);
+        const b = Math.min(ms(s.end), f1);
+        return b > a ? [{ s, a, b, cut: a > ms(s.start) || b < ms(s.end) }] : [];
+      });
+      // Its size groups, each a frame round its sizes.
+      const frames: (typeof secs)[] = [];
+      for (const c of secs) {
+        const last = frames[frames.length - 1];
+        if (c.s.group && last && last[0].s.group === c.s.group) last.push(c);
+        else if (c.s.group) frames.push([c]);
+        else frames.push([]);
       }
-      words = fit.length > 0 && (
-        <div className="absolute top-0 bottom-0 left-0" style={{ width: look.side }}>
-          <div className="sticky px-1.5 pt-1 text-white" style={{ top: top0 }}>
-            {fit.map((el, k) => (
-              <Fragment key={k}>{el}</Fragment>
-            ))}
-          </div>
-        </div>
-      );
-    }
+      // What's made of it, in this piece.
+      const ma = p.made ? Math.max(ms(p.made.start), f0) : 0;
+      const mb = p.made ? Math.min(ms(p.made.end), f1) : 0;
+      const madeHere = p.made && mb > ma ? { a: Math.max(at(ma), 0), b: Math.min(at(mb), len) } : null;
 
-    return (
-      <div
-        key={p.key}
-        data-chart={`${lane}|${p.key}`}
-        role="button"
-        tabIndex={0}
-        title={pieceTitle(p)}
-        className={`absolute cursor-pointer overflow-clip rounded-md shadow-sm transition hover:shadow-md focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:outline-none ${
-          p.done ? 'bg-success hover:brightness-110' : 'bg-brand-600 hover:bg-brand-700'
-        } ${found ? 'z-[2] ring-[3px] ring-amber-400' : ''} ${searching && !found ? 'opacity-30' : ''}`}
-        style={place(x, o0, p1 - g, x.mainAt, x.crossEnd)}
-      >
-        {/* What's made of it already: green. */}
-        {p.made && (
+      /** A size's white box from `a` to `b` in the figure: as many of its
+       *  words as it has room for (`words(lines)`). */
+      const sizeBox = (
+        key: string | number,
+        a: number,
+        b: number,
+        words: (lines: number) => string[],
+        opts: { chart?: string; title?: string; fill?: string } = {},
+      ) => {
+        const c0 = Math.max(a + 1.5, before ? INSET + TEAR : INSET);
+        const c1 = Math.max(Math.min(b - 1.5, len - (after ? INSET + TEAR : INSET)), c0 + 1);
+        const tall = horizontal ? H.main - look.head - INSET : c1 - c0;
+        const lines = horizontal && c1 - c0 < 18 ? [] : words(Math.floor((tall - 3) / 13));
+        return (
           <div
-            aria-hidden
-            className="pointer-events-none absolute bg-success"
-            style={horizontal ? { left: 0, width: m1, top: 0, bottom: 0 } : { top: 0, height: m1, left: 0, right: 0 }}
-          />
-        )}
-        {/* Its size groups: their sizes framed together. */}
-        {frames.map((f) => {
-          if (f.length === 0) return null;
-          const a = Math.max(at(f[0].start), 0.5);
-          const b = Math.min(at(f[f.length - 1].end), len - 0.5);
-          return (
-            <div
-              key={`g${f[0].sizeIdx}`}
-              aria-hidden
-              className="pointer-events-none absolute rounded border border-dashed border-white bg-white/45"
-              style={
-                horizontal
-                  ? { left: a, width: b - a, top: look.head - INSET, bottom: 0.5 }
-                  : { top: a, height: b - a, left: look.side - INSET, right: 0.5 }
-              }
-            />
-          );
-        })}
-        {p.sections.length > 0
-          ? p.sections.map((s) =>
-              sizeBox(s.sizeIdx, at(s.start), at(s.end), sizeWords(s), {
-                chart: `${lane}|${p.key}:${s.sizeIdx}`,
-                title: `${sectionLabel(s)}\n${formatSpan(s.start, s.end)}`,
-                fill: s.group ? GROUP_FILL[p.groupFill ?? 0] : '',
-              }),
-            )
-          : sizeBox('one', 0, len, (lines) => (lines >= 1 ? [p.label] : []))}
-        {p.made && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute bg-success/20"
+            key={key}
+            data-chart={opts.chart}
+            role={opts.chart ? 'button' : undefined}
+            tabIndex={opts.chart ? 0 : undefined}
+            title={opts.title}
+            className={`absolute overflow-clip rounded px-1 pt-0.5 ${opts.fill || 'bg-white'} ${
+              opts.chart ? 'hover:bg-brand-50 focus-visible:bg-brand-50 focus-visible:outline-none' : ''
+            }`}
             style={
               horizontal
-                ? { left: 0, width: m1, top: look.head, bottom: 0 }
-                : { top: 0, height: m1, left: look.side, right: 0 }
+                ? { left: c0, width: c1 - c0, top: look.head, bottom: INSET }
+                : { top: c0, height: c1 - c0, left: look.side, right: INSET }
             }
-          />
-        )}
-        {words}
-      </div>
-    );
+          >
+            {lines.length > 0 && (
+              // (staying in view along a long one)
+              <div
+                className={horizontal ? 'sticky left-0 w-max max-w-full' : 'sticky'}
+                style={horizontal ? undefined : { top: top0 + 2 }}
+              >
+                {lines.map((w, j) => (
+                  <div
+                    key={j}
+                    className={`truncate leading-[13px] ${
+                      j === 0
+                        ? 'text-[11px] font-semibold text-ink'
+                        : 'text-[10px] text-ink-soft tabular-nums sm:text-[11px]'
+                    }`}
+                  >
+                    {w}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      };
+      /** A size's words: its measure, from when to when, how long (of it in
+       *  this piece, when it's torn). */
+      const sizeWords = (c: { label: string; minutes: number; a: number; b: number; cut: boolean }) =>
+        (lines: number) => {
+          const span = fromTo(new Date(c.a), new Date(c.b));
+          const long = dur(c.cut ? (c.b - c.a) / 60_000 : c.minutes);
+          if (horizontal || look.strip || lines >= 3) {
+            return [c.label, span, t('chart.work', { time: long })].slice(0, Math.max(lines, 0));
+          }
+          return lines === 2
+            ? [`${c.label} · ${long}`, span]
+            : lines === 1
+              ? [`${c.label} · ${long}`]
+              : [];
+        };
+
+      const torn = before || after;
+      // Its words: all of them on its first piece; on the next, when it
+      // starts again, until when (its end, on the last).
+      const restarts = `↳ ${t('chart.restarts', { when: dayTime(f0) })}`;
+      const until = `→ ${after ? dayTime(f1) : t('chart.to', { when: dayTime(f1) })}`;
+      const goesOn = `${restarts} ${until}`;
+      let words: ReactNode;
+      if (horizontal) {
+        words = (
+          <div
+            className="sticky left-0 w-max max-w-full px-1.5 pt-1 text-white"
+            style={before ? { marginLeft: TEAR } : undefined}
+          >
+            {title}
+            {line(before ? goesOn : range)}
+            {!before && line(made ? `${work} · ${made}` : work, !!made)}
+          </div>
+        );
+      } else if (look.strip) {
+        // Little room across: written along the lane, read from below (as the
+        // days' and the blocks' names).
+        words = len >= 24 && (
+          <div
+            className="absolute bottom-0 left-0 overflow-clip"
+            style={{ width: look.side, top: before ? TEAR : 0 }}
+          >
+            <div
+              className="sticky max-h-full px-px py-1 text-white"
+              style={{ top: top0, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+            >
+              {title}
+              {line(before ? goesOn : `${range} · ${work}${p.made ? ` · ✓ ${dur(p.made.minutes)}` : ''}`)}
+            </div>
+          </div>
+        );
+      } else {
+        // Beside its sizes, a line under another — as many as it has room for.
+        const rows: [number, ReactNode][] = [
+          [
+            16,
+            <div className="flex min-w-0 items-center gap-1 leading-4">
+              {badge}
+              <span className="truncate text-[13px] font-bold">{p.orderNumber ? number : p.product}</span>
+            </div>,
+          ],
+          ...((before
+            ? [
+                [14, line(restarts)],
+                [14, line(until)],
+              ]
+            : [
+                ...(p.orderNumber && p.product
+                  ? [[14, <div className="truncate text-[11px] leading-[14px] font-medium">{p.product}</div>]]
+                  : []),
+                [14, line(startsAt)],
+                [14, line(endsAt)],
+                // (in two lines, when it's narrow)
+                [28, <div className="text-[11px] leading-[14px] text-white/90">{work}</div>],
+                ...(made ? [[28, <div className="text-[11px] leading-[14px] font-semibold">{made}</div>]] : []),
+              ]) as [number, ReactNode][]),
+        ];
+        let room = len - 6 - (before ? TEAR : 0);
+        const fit: ReactNode[] = [];
+        for (const [h, el] of rows) {
+          if (h > room) break;
+          room -= h;
+          fit.push(el);
+        }
+        words = fit.length > 0 && (
+          <div className="absolute bottom-0 left-0" style={{ width: look.side, top: before ? TEAR : 0 }}>
+            <div className="sticky px-1.5 pt-1 text-white" style={{ top: top0 }}>
+              {fit.map((el, j) => (
+                <Fragment key={j}>{el}</Fragment>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div
+          key={k === 0 ? p.key : `${p.key}#${k}`}
+          data-chart={`${lane}|${p.key}`}
+          role="button"
+          tabIndex={0}
+          title={pieceTitle(p)}
+          className={`absolute cursor-pointer overflow-clip rounded-md transition focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:outline-none ${
+            torn ? '' : 'shadow-sm hover:shadow-md'
+          } ${p.done ? 'bg-success hover:brightness-110' : 'bg-brand-600 hover:bg-brand-700'} ${
+            found ? 'z-[2] ring-[3px] ring-amber-400' : ''
+          } ${searching && !found ? 'opacity-30' : ''}`}
+          style={{
+            ...place(x, o0, o0 + len, x.mainAt, x.crossEnd),
+            clipPath: tornClip(before, after, teeth),
+          }}
+        >
+          {/* What's made of it already: green. */}
+          {madeHere && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute bg-success"
+              style={
+                horizontal
+                  ? { left: madeHere.a, width: madeHere.b - madeHere.a, top: 0, bottom: 0 }
+                  : { top: madeHere.a, height: madeHere.b - madeHere.a, left: 0, right: 0 }
+              }
+            />
+          )}
+          {/* Its size groups: their sizes framed together. */}
+          {frames.map((f) => {
+            if (f.length === 0) return null;
+            const a = Math.max(at(f[0].a), 0.5);
+            const b = Math.min(at(f[f.length - 1].b), len - 0.5);
+            return (
+              <div
+                key={`g${f[0].s.sizeIdx}`}
+                aria-hidden
+                className="pointer-events-none absolute rounded border border-dashed border-white bg-white/45"
+                style={
+                  horizontal
+                    ? { left: a, width: b - a, top: look.head - INSET, bottom: 0.5 }
+                    : { top: a, height: b - a, left: look.side - INSET, right: 0.5 }
+                }
+              />
+            );
+          })}
+          {p.sections.length > 0
+            ? secs.map((c) =>
+                sizeBox(c.s.sizeIdx, at(c.a), at(c.b), sizeWords({ ...c, label: c.s.label, minutes: c.s.minutes }), {
+                  chart: `${lane}|${p.key}:${c.s.sizeIdx}`,
+                  title: `${sectionLabel(c.s)}\n${formatSpan(c.s.start, c.s.end)}`,
+                  fill: c.s.group ? GROUP_FILL[p.groupFill ?? 0] : '',
+                }),
+              )
+            : // (one size: its time in each piece, when it's torn — the order's
+              // own say the rest)
+              sizeBox(
+                'one',
+                0,
+                len,
+                torn
+                  ? sizeWords({ label: p.label, minutes: p.minutes, a: f0, b: f1, cut: true })
+                  : (lines) => (lines >= 1 ? [p.label] : []),
+              )}
+          {madeHere && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute bg-success/20"
+              style={
+                horizontal
+                  ? { left: madeHere.a, width: madeHere.b - madeHere.a, top: look.head, bottom: 0 }
+                  : { top: madeHere.a, height: madeHere.b - madeHere.a, left: look.side, right: 0 }
+              }
+            />
+          )}
+          {words}
+          {/* Found and torn (no ring round its teeth): framed inside. */}
+          {found && torn && (
+            <div aria-hidden className="pointer-events-none absolute inset-0 rounded-md border-[3px] border-amber-400" />
+          )}
+        </div>
+      );
+    });
   };
 
   /** A lane's blocks, orders, pauses and stops. */
@@ -935,7 +1059,38 @@ export default function ScheduleChart({
           </div>
         ))}
 
-        {m.pieces.map((p) => piece(l.key, look, p))}
+        {m.pieces.map((p) => piece(l.key, look, p, m.stops))}
+
+        {/* An order torn by a stop: a dashed line from a piece of it to the
+            next, across the stop. */}
+        {m.pieces.flatMap((p) =>
+          cutsOf(p, m.stops).map((c) => {
+            const color = p.done ? 'var(--color-success)' : 'var(--color-brand-600)';
+            const off = searching && !lit.has(`${l.key}|${p.orderId}`);
+            return (
+              <div
+                key={`link:${p.key}:${c.a}`}
+                aria-hidden
+                className={`pointer-events-none absolute ${off ? 'opacity-30' : ''}`}
+                style={
+                  horizontal
+                    ? {
+                        left: P(c.a),
+                        width: P(c.b) - P(c.a),
+                        top: x.mainAt + H.main / 2 - 1,
+                        borderTop: `2px dashed ${color}`,
+                      }
+                    : {
+                        top: P(c.a),
+                        height: P(c.b) - P(c.a),
+                        left: `calc(50% + ${(x.mainAt - V.gap) / 2 - 1}px)`,
+                        borderLeft: `2px dashed ${color}`,
+                      }
+                }
+              />
+            );
+          }),
+        )}
 
         {/* The pauses: between two orders, or in one (between its sizes). */}
         {m.pauses.map((q) => {
@@ -976,37 +1131,35 @@ export default function ScheduleChart({
           );
         })}
 
-        {/* The line standing still: hatched over the orders. */}
+        {/* The line standing still: a hatched band across the lane, edged
+            dark, the orders torn by it; when it starts again on it. */}
         {m.stops.map((s) => {
-          const hex = s.hold ? pauseColorHex(s.hold.reason?.color) : '#64748b';
+          const hex = s.hold ? pauseColorHex(s.hold.reason?.color) : '#475569';
           const p0 = P(s.start);
           const p1 = P(s.end);
           const minutes = (s.end.getTime() - s.start.getTime()) / 60_000;
           const what = s.hold
             ? `⏹ ${s.hold.reason?.name ?? t('chart.stop')}`
             : `⏸ ${t('chart.stop')}`;
+          const edge = `2px solid ${hex}`;
           return (
             <div
               key={s.key}
               title={`${what} · ${dur(minutes)}\n${formatSpan(s.start, s.end)}`}
-              className={`pointer-events-none absolute flex items-center justify-center overflow-hidden border-y border-dashed text-center text-[10px] leading-3 text-ink-soft sm:text-[11px] ${faint}`}
+              className={`pointer-events-none absolute flex items-center justify-center overflow-hidden px-0.5 text-center text-[10px] leading-3 sm:text-[11px] ${faint}`}
               style={{
                 ...place(x, p0, p1, x.hasBlocks ? x.blockAt : x.mainAt, x.crossEnd),
-                ...(horizontal
-                  ? {
-                      borderTop: 'none',
-                      borderBottom: 'none',
-                      borderLeft: `1px dashed ${hex}88`,
-                      borderRight: `1px dashed ${hex}88`,
-                    }
-                  : { borderColor: `${hex}88` }),
-                backgroundImage: `repeating-linear-gradient(135deg, ${hex}33 0 5px, ${hex}10 5px 10px)`,
+                ...(horizontal ? { borderLeft: edge, borderRight: edge } : { borderTop: edge, borderBottom: edge }),
+                backgroundImage: `repeating-linear-gradient(135deg, ${hex}40 0 6px, ${hex}14 6px 12px)`,
               }}
             >
-              {(horizontal ? p1 - p0 >= 44 : p1 - p0 >= 26) && (
-                <span className="rounded bg-white/85 px-1 py-px">
-                  <span className="font-semibold text-ink">{what}</span> · {dur(minutes)}
-                  <span className="block">{t('chart.restarts', { when: when(s.end) })}</span>
+              {(horizontal ? p1 - p0 >= 48 : p1 - p0 >= 30) && (
+                <span
+                  className="max-w-full truncate rounded px-1.5 py-0.5 text-white shadow-sm"
+                  style={{ backgroundColor: hex }}
+                >
+                  <span className="font-semibold">{what}</span> · {dur(minutes)}
+                  <span className="block truncate">{t('chart.restarts', { when: dayTime(s.end) })}</span>
                 </span>
               )}
             </div>
