@@ -18,7 +18,7 @@ import {
 import Header from './components/Header';
 import { ProductionIcon } from './components/ActionIcons';
 import Tabs from './components/Tabs';
-import SearchDialog from './components/SearchDialog';
+import SearchDialog, { type PlanSource } from './components/SearchDialog';
 import ScheduleChart from './components/ScheduleChart';
 import { chartModel, type ChartTarget } from './utils/chartModel';
 import CalculatorForm from './components/CalculatorForm';
@@ -387,12 +387,15 @@ function CalculatorApp() {
   }, [revealResult]);
 
   // «Cerca» (the row of Lastre / Profili): this calc's orders as the form has
-  // them now (and its name, for the «Filtri»), and the company's Produzione.
+  // them now (and its name, for the «Filtri»), and the company's Produzione —
+  // each order found with its plan (the result's, at its now: as the form
+  // shows it).
   const getFormValuesRef = useRef<(() => FormValues) | null>(null);
   const [search, setSearch] = useState<{
     label: string;
     orders: FormValues['orders'];
     completed: ScheduledOrder['order'][];
+    plan?: PlanSource;
   } | null>(null);
   const openSearch = () => {
     const values = getFormValuesRef.current?.();
@@ -402,6 +405,9 @@ function CalculatorApp() {
         (result ? deriveLabel(result) : ''),
       orders: values?.orders ?? [],
       completed: completedRows.map((r) => r.order),
+      plan: result
+        ? { result, completed: completedRows, at: new Date(resultNow(result)) }
+        : undefined,
     });
   };
   // A calc found in Produzione opens (no window over it), then straight on its

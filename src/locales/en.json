@@ -29,7 +29,26 @@
     "none": "No results.",
     "done": "Completed",
     "loading": "Loading…",
-    "close": "Close"
+    "close": "Close",
+    "order": "Order",
+    "product": "Product",
+    "start": "Start",
+    "end": "End",
+    "time": "Production time",
+    "made": "Made so far",
+    "sizes": "Sizes",
+    "begun": "already begun",
+    "more_one": "+ {{count}} more order",
+    "more_other": "+ {{count}} more orders",
+    "state": {
+      "done": "Done",
+      "running": "In production",
+      "next": "To start"
+    },
+    "sizeState": {
+      "done": "Done",
+      "running": "In progress"
+    }
   },
   "chart": {
     "open": "Chart",
