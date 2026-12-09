@@ -17,6 +17,8 @@ import { fmtPause, pauseColorHex } from '../lib/pauseReasons';
 import {
   chartAxis,
   chartTicks,
+  mergeSpans,
+  subtractSpans,
   type ChartModel,
   type ChartPiece,
   type ChartSection,
@@ -52,8 +54,6 @@ const INSET = 2;
 /** Down the page, an order narrower than this (px): its words written down
  *  it, beside its sizes. */
 const NARROW = 200;
-/** How deep an order's torn edge is (where the line stands still; px). */
-const TEAR = 6;
 
 /** A group's fill (Order.sizeGroupStyle.fill). */
 const GROUP_FILL = ['', 'bg-pink-50', 'bg-amber-50', 'bg-green-50'];
@@ -146,6 +146,18 @@ export default function ScheduleChart({
     () => drawable.filter((l) => !hidden.has(l.key)) as (ChartLane & { model: ChartModel })[],
     [drawable, hidden],
   );
+  /** The line standing still in a lane, drawn across the others too where
+   *  they have nothing on then (the factory stands still). */
+  const idleStops = useMemo(() => {
+    const all = mergeSpans(shown.flatMap((l) => l.model.stops.filter((s) => !s.hold)));
+    return new Map(
+      shown.map((l) => {
+        const m = l.model;
+        const own = [...m.busy, ...m.pauses, ...m.stops];
+        return [l.key, subtractSpans(all, own).map((s, k): ChartStop => ({ key: `idle${k}`, ...s }))];
+      }),
+    );
+  }, [shown]);
   const toggleLane = (key: string) => {
     const next = new Set(hidden);
     if (next.has(key)) next.delete(key);
@@ -688,30 +700,21 @@ export default function ScheduleChart({
       }))
       .filter(({ a, b }) => b > a && P(b) - P(a) >= 4)
       .sort((u, v) => u.a - v.a);
-  /** A torn edge's teeth: at the start (`before`) / the end (`after`) of a
-   *  piece of an order, `teeth` of them across it. */
-  const tornClip = (before: boolean, after: boolean, teeth: number) => {
-    if (!before && !after) return undefined;
-    const n = 2 * teeth;
-    const at = (j: number) => `${((j / n) * 100).toFixed(2)}%`;
-    const steps = (from: number, to: number) =>
-      Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => (from < to ? from + i : from - i));
-    const pts = horizontal
-      ? [
-          // the end (right): down; the start (left): up
-          ...(after
-            ? steps(0, n).map((j) => `${j % 2 ? '100%' : `calc(100% - ${TEAR}px)`} ${at(j)}`)
-            : ['100% 0%', '100% 100%']),
-          ...(before ? steps(n, 0).map((j) => `${j % 2 ? '0px' : `${TEAR}px`} ${at(j)}`) : ['0% 100%', '0% 0%']),
-        ]
-      : [
-          // the start (top): rightwards; the end (bottom): leftwards
-          ...(before ? steps(0, n).map((j) => `${at(j)} ${j % 2 ? '0px' : `${TEAR}px`}`) : ['0% 0%', '100% 0%']),
-          ...(after
-            ? steps(n, 0).map((j) => `${at(j)} ${j % 2 ? '100%' : `calc(100% - ${TEAR}px)`}`)
-            : ['100% 100%', '0% 100%']),
-        ];
-    return `polygon(${pts.join(', ')})`;
+  /** A piece of an order cut where the line stands still: square on that
+   *  side (`before`: its start, `after`: its end), flush with the stop. */
+  const cutCorners = (before: boolean, after: boolean): CSSProperties => {
+    const r: CSSProperties = {};
+    if (before) {
+      r.borderTopLeftRadius = 0;
+      if (horizontal) r.borderBottomLeftRadius = 0;
+      else r.borderTopRightRadius = 0;
+    }
+    if (after) {
+      r.borderBottomRightRadius = 0;
+      if (horizontal) r.borderTopRightRadius = 0;
+      else r.borderBottomLeftRadius = 0;
+    }
+    return r;
   };
 
   /** An order: a red figure (green, done), its sizes white boxes in it, each
@@ -734,7 +737,6 @@ export default function ScheduleChart({
     }
     if (ms(p.end) > from) parts.push({ f0: from, f1: ms(p.end) });
     if (parts.length === 0) parts.push({ f0: ms(p.start), f1: ms(p.end) });
-    const teeth = horizontal ? 8 : Math.max(6, Math.round((laneW - x.mainAt - V.gap) / 14));
 
     const badge = (
       <span
@@ -812,8 +814,8 @@ export default function ScheduleChart({
         words: (lines: number) => string[],
         opts: { chart?: string; title?: string; fill?: string } = {},
       ) => {
-        const c0 = Math.max(a + 1.5, before ? INSET + TEAR : INSET);
-        const c1 = Math.max(Math.min(b - 1.5, len - (after ? INSET + TEAR : INSET)), c0 + 1);
+        const c0 = Math.max(a + 1.5, INSET);
+        const c1 = Math.max(Math.min(b - 1.5, len - INSET), c0 + 1);
         const tall = horizontal ? H.main - look.head - INSET : c1 - c0;
         const lines = horizontal && c1 - c0 < 18 ? [] : words(Math.floor((tall - 3) / 13));
         return (
@@ -880,10 +882,7 @@ export default function ScheduleChart({
       let words: ReactNode;
       if (horizontal) {
         words = (
-          <div
-            className="sticky left-0 w-max max-w-full px-1.5 pt-1 text-white"
-            style={before ? { marginLeft: TEAR } : undefined}
-          >
+          <div className="sticky left-0 w-max max-w-full px-1.5 pt-1 text-white">
             {title}
             {line(before ? goesOn : range)}
             {!before && line(made ? `${work} · ${made}` : work, !!made)}
@@ -893,10 +892,7 @@ export default function ScheduleChart({
         // Little room across: written along the lane, read from below (as the
         // days' and the blocks' names).
         words = len >= 24 && (
-          <div
-            className="absolute bottom-0 left-0 overflow-clip"
-            style={{ width: look.side, top: before ? TEAR : 0 }}
-          >
+          <div className="absolute top-0 bottom-0 left-0 overflow-clip" style={{ width: look.side }}>
             <div
               className="sticky max-h-full px-px py-1 text-white"
               style={{ top: top0, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
@@ -932,7 +928,7 @@ export default function ScheduleChart({
                 ...(made ? [[28, <div className="text-[11px] leading-[14px] font-semibold">{made}</div>]] : []),
               ]) as [number, ReactNode][]),
         ];
-        let room = len - 6 - (before ? TEAR : 0);
+        let room = len - 6;
         const fit: ReactNode[] = [];
         for (const [h, el] of rows) {
           if (h > room) break;
@@ -940,7 +936,7 @@ export default function ScheduleChart({
           fit.push(el);
         }
         words = fit.length > 0 && (
-          <div className="absolute bottom-0 left-0" style={{ width: look.side, top: before ? TEAR : 0 }}>
+          <div className="absolute top-0 bottom-0 left-0" style={{ width: look.side }}>
             <div className="sticky px-1.5 pt-1 text-white" style={{ top: top0 }}>
               {fit.map((el, j) => (
                 <Fragment key={j}>{el}</Fragment>
@@ -964,7 +960,7 @@ export default function ScheduleChart({
           } ${searching && !found ? 'opacity-30' : ''}`}
           style={{
             ...place(x, o0, o0 + len, x.mainAt, x.crossEnd),
-            clipPath: tornClip(before, after, teeth),
+            ...cutCorners(before, after),
           }}
         >
           {/* What's made of it already: green. */}
@@ -1027,10 +1023,6 @@ export default function ScheduleChart({
             />
           )}
           {words}
-          {/* Found and torn (no ring round its teeth): framed inside. */}
-          {found && torn && (
-            <div aria-hidden className="pointer-events-none absolute inset-0 rounded-md border-[3px] border-amber-400" />
-          )}
         </div>
       );
     });
@@ -1131,9 +1123,13 @@ export default function ScheduleChart({
           );
         })}
 
-        {/* The line standing still: a hatched band across the lane, edged
-            dark, the orders torn by it; when it starts again on it. */}
-        {m.stops.map((s) => {
+        {/* The line standing still: a hatched band right across the lane
+            (and the others, empty then), edged dark, the orders torn by it;
+            when it starts again on it. */}
+        {[
+          ...m.stops.map((s) => ({ ...s, idle: false })),
+          ...(idleStops.get(l.key) ?? []).map((s) => ({ ...s, idle: true })),
+        ].map((s) => {
           const hex = s.hold ? pauseColorHex(s.hold.reason?.color) : '#475569';
           const p0 = P(s.start);
           const p1 = P(s.end);
@@ -1148,12 +1144,14 @@ export default function ScheduleChart({
               title={`${what} · ${dur(minutes)}\n${formatSpan(s.start, s.end)}`}
               className={`pointer-events-none absolute flex items-center justify-center overflow-hidden px-0.5 text-center text-[10px] leading-3 sm:text-[11px] ${faint}`}
               style={{
-                ...place(x, p0, p1, x.hasBlocks ? x.blockAt : x.mainAt, x.crossEnd),
-                ...(horizontal ? { borderLeft: edge, borderRight: edge } : { borderTop: edge, borderBottom: edge }),
+                ...(horizontal
+                  ? // (over the lane's name too: no gap between the lanes)
+                    { left: p0, width: Math.max(p1 - p0, 1), top: named ? -H.head : 0, bottom: 0, borderLeft: edge, borderRight: edge }
+                  : { top: p0, height: Math.max(p1 - p0, 1), left: 0, right: 0, borderTop: edge, borderBottom: edge }),
                 backgroundImage: `repeating-linear-gradient(135deg, ${hex}40 0 6px, ${hex}14 6px 12px)`,
               }}
             >
-              {(horizontal ? p1 - p0 >= 48 : p1 - p0 >= 30) && (
+              {!s.idle && (horizontal ? p1 - p0 >= 48 : p1 - p0 >= 30) && (
                 <span
                   className="max-w-full truncate rounded px-1.5 py-0.5 text-white shadow-sm"
                   style={{ backgroundColor: hex }}
