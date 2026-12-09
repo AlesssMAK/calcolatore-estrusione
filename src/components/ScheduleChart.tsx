@@ -798,10 +798,14 @@ export default function ScheduleChart({
         </div>
       );
     } else if (look.strip) {
-      // Little room across: written down the lane.
+      // Little room across: written along the lane, read from below (as the
+      // days' and the blocks' names).
       words = len >= 24 && (
         <div className="absolute top-0 bottom-0 left-0 overflow-clip" style={{ width: look.side }}>
-          <div className="sticky max-h-full py-1 pl-0.5 text-white" style={{ top: top0, writingMode: 'vertical-lr' }}>
+          <div
+            className="sticky max-h-full px-px py-1 text-white"
+            style={{ top: top0, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+          >
             {title}
             {line(p.made ? `${timing} · ✓ ${dur(p.made.minutes)}` : timing)}
           </div>
