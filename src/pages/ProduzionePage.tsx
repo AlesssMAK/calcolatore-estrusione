@@ -330,6 +330,7 @@ export default function ProduzionePage() {
             hint={t('chart.hintProduction')}
             now={now}
             filters
+            shifts={settings.shifts}
             onBack={closeChart}
             onOpen={(id, target) => openFromChart(id, target.orderId)}
             onOpenLane={(id) => openFromChart(id)}

@@ -82,7 +82,27 @@
     "noneShown": "No calculation on the chart: tap one above.",
     "openCalc": "Open in the calculator",
     "lines_one": "{{count}} calculation in production",
-    "lines_other": "{{count}} calculations in production"
+    "lines_other": "{{count}} calculations in production",
+    "period": {
+      "label": "Period",
+      "shift": "Shift",
+      "shifts2": "2 Shifts",
+      "day": "Day",
+      "week": "Week",
+      "all": "All",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "tomorrow": "Tomorrow",
+      "thisWeek": "This week",
+      "lastWeek": "Last week",
+      "nextWeek": "Next week",
+      "prev": "Previous period",
+      "next": "Next period",
+      "back": "Now",
+      "nothing": "Nothing in production",
+      "orders_one": "{{count}} order",
+      "orders_other": "{{count}} orders"
+    }
   },
   "settings": {
     "title": "Global Settings",

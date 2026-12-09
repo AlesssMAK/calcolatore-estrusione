@@ -1657,6 +1657,7 @@ function CalculatorApp() {
             label={result.productName?.trim() || deriveLabel(withCompleted(result, completedRows))}
             backLabel={t('chart.back')}
             hint={t('chart.hint')}
+            shifts={company ? settings.shifts : undefined}
             onBack={() => closeChart()}
             onOpen={(_, target) => openFromChart(target)}
           />

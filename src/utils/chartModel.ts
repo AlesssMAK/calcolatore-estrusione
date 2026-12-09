@@ -5,10 +5,12 @@
 // long it is), so a weekend doesn't take the screen.
 
 import type {
+  CalculatorMode,
   PauseReasonSnapshot,
   ScheduleResult,
   ScheduledOrder,
 } from '../types';
+import { calculateTotalProfiles } from './calculator';
 import { busyOf, lineStops, resultStops, type Span } from './lineStops';
 import { groupOf, groupRuns } from './sizeGroups';
 
@@ -32,6 +34,17 @@ export interface ChartSection {
   /** Its group's number (1, 2…), when the order is split in groups (else 0). */
   group: number;
   groupTitle?: string;
+}
+
+/** What's made in a stretch of an order: pieces (none known: an order of
+ *  total meters), meters, production minutes — made evenly over its working
+ *  time in it. */
+export interface ChartAmount {
+  start: Date;
+  end: Date;
+  count?: number;
+  meters: number;
+  minutes: number;
 }
 
 /** An order on the chart: a figure from its start to its end — or, with a
@@ -60,6 +73,9 @@ export interface ChartPiece {
   /** The order in production: what's made of it already, before now (the
    *  figure starts there). */
   made?: { start: Date; end: Date; minutes: number };
+  /** What's made in it, stretch by stretch (its sizes, what was made of it
+   *  before the plan). */
+  amounts: ChartAmount[];
 }
 
 export interface ChartPause {
@@ -100,6 +116,8 @@ export interface ChartModel {
   blocks: ChartBlock[];
   /** When production runs (the rest of the scale is idle: it may squeeze). */
   busy: Span[];
+  /** What its pieces are: sheets / profiles. */
+  unit: 'sheets' | 'profiles';
 }
 
 const t = (d: Date | string) => new Date(d).getTime();
@@ -136,6 +154,55 @@ function stepsOf(r: ScheduledOrder, row: number): Step[] {
     );
   }
   return t(r.end) > t(r.start) ? [{ row, sizeIdx: null, start: t(r.start), end: t(r.end) }] : [];
+}
+
+/** What a calc makes from `from` to `to`: its orders worked on, the pieces
+ *  (null: none known — total meters only), the meters, the production
+ *  minutes; how long the line stands still in it. */
+export interface PeriodTotals {
+  orders: number;
+  count: number | null;
+  meters: number;
+  minutes: number;
+  stopMinutes: number;
+}
+
+export function periodTotals(m: ChartModel, from: Date, to: Date): PeriodTotals {
+  const f = t(from);
+  const e = t(to);
+  const busy = mergeSpans(m.busy);
+  /** Working time between `a` and `b` (none known: the clock's). */
+  const working = (a: number, b: number) => {
+    if (b <= a) return 0;
+    const n = busy.reduce((n, s) => n + Math.max(0, Math.min(t(s.end), b) - Math.max(t(s.start), a)), 0);
+    return n;
+  };
+  const orders = new Set<string>();
+  let count = 0;
+  let counted = false;
+  let meters = 0;
+  let minutes = 0;
+  for (const p of m.pieces) {
+    for (const a of p.amounts) {
+      const a0 = t(a.start);
+      const a1 = t(a.end);
+      if (a1 <= f || a0 >= e || a1 <= a0) continue;
+      const all = working(a0, a1);
+      const inside = all > 0 ? working(Math.max(a0, f), Math.min(a1, e)) : Math.min(a1, e) - Math.max(a0, f);
+      const frac = inside / (all > 0 ? all : a1 - a0);
+      if (inside < 30_000) continue;
+      orders.add(p.orderId);
+      minutes += a.minutes * frac;
+      meters += a.meters * frac;
+      if (a.count != null) {
+        count += a.count * frac;
+        counted = true;
+      }
+    }
+  }
+  const stopMinutes =
+    m.stops.reduce((n, s) => n + Math.max(0, Math.min(t(s.end), e) - Math.max(t(s.start), f)), 0) / MIN;
+  return { orders: orders.size, count: counted ? Math.round(count) : null, meters, minutes, stopMinutes };
 }
 
 /** `spans` as one where they overlap or touch, in time order. */
@@ -191,13 +258,19 @@ function madeBetween(r: ScheduledOrder, from: number, to: number): number {
  * ends by `now` is made, the order on the line made up to it.
  */
 export function chartModel(
-  result: Pick<ScheduleResult, 'rows' | 'startAt' | 'endAt' | 'stops' | 'hold'>,
+  result: Pick<ScheduleResult, 'rows' | 'startAt' | 'endAt' | 'stops' | 'hold'> & {
+    mode?: CalculatorMode;
+  },
   completed: ScheduledOrder[] = [],
   now?: Date,
   { followPlan = false }: { followPlan?: boolean } = {},
 ): ChartModel | null {
   const live = result.rows.filter((r) => !r.completed);
   const rows = [...completed, ...live];
+  const profiles = result.mode === 'profiles';
+  /** Of what's left of `whole` (its minutes), `left` minutes' worth. */
+  const share = (whole: number, minutes: number, left: number) =>
+    minutes > 0 ? (whole * left) / minutes : whole;
   const formIdx = (i: number) => (i < completed.length ? null : i - completed.length);
 
   // The pieces: the steps in time, a run of the same order's one figure.
@@ -227,6 +300,31 @@ export function chartModel(
     );
     const groupNo = new Map<number, number>();
     if (grouped.length > 1) grouped.forEach((g, n) => g.forEach((j) => groupNo.set(j, n + 1)));
+    const amounts: ChartAmount[] = run.map((s) => {
+      const span = { start: new Date(s.start), end: new Date(s.end) };
+      if (s.sizeIdx != null) {
+        const d = r.sizeDetails![s.sizeIdx];
+        return {
+          ...span,
+          count: (profiles ? d.remainingProfiles : d.remainingSheetsAtSize) ?? share(d.sheets, d.productionMinutes, d.remainingMinutes),
+          meters: share(d.metersM, d.productionMinutes, d.remainingMinutes),
+          minutes: d.remainingMinutes,
+        };
+      }
+      const total = r.order.useTotalLength ? undefined : calculateTotalProfiles(r.order);
+      return r.completed
+        ? { ...span, count: total, meters: r.totalLengthM, minutes: r.productionMinutes }
+        : {
+            ...span,
+            count:
+              total == null
+                ? undefined
+                : ((profiles ? r.remainingProfiles : r.remainingSheets) ??
+                  share(total, r.productionMinutes, r.remainingMinutes)),
+            meters: r.remainingLengthM ?? share(r.totalLengthM, r.productionMinutes, r.remainingMinutes),
+            minutes: r.remainingMinutes,
+          };
+    });
     const sections: ChartSection[] = run.flatMap((s) => {
       if (s.sizeIdx == null) return [];
       const d = r.sizeDetails![s.sizeIdx];
@@ -264,6 +362,7 @@ export function chartModel(
       sections,
       groupFill: grouped.length > 1 ? r.order.sizeGroupStyle?.fill : undefined,
       part: of > 1 ? { k, of } : undefined,
+      amounts,
     };
   });
 
@@ -291,6 +390,18 @@ export function chartModel(
     const upTo = followPlan ? at : t(running.start);
     const minutes = before0 + (followPlan ? madeBetween(runningRow, t(running.start), at) : 0);
     if (minutes >= 0.5 && from < upTo) {
+      // (what was made before the plan: the rest are its sizes' own)
+      const planned = t(running.start);
+      if (before0 >= 0.5 && from < planned) {
+        const made = profiles ? runningRow.producedProfiles : runningRow.producedSheets;
+        running.amounts.unshift({
+          start: new Date(from),
+          end: new Date(planned),
+          count: runningRow.order.useTotalLength ? undefined : (made ?? 0),
+          meters: runningRow.producedLengthM ?? 0,
+          minutes: before0,
+        });
+      }
       running.made = { start: new Date(from), end: new Date(upTo), minutes };
       running.start = new Date(Math.min(from, t(running.start)));
     }
@@ -405,7 +516,7 @@ export function chartModel(
     ),
   ];
 
-  return { start, end, pieces, pauses, stops, blocks, busy };
+  return { start, end, pieces, pauses, stops, blocks, busy, unit: profiles ? 'profiles' : 'sheets' };
 }
 
 /** A stretch of the scale: [t0, t1] drawn over [p0, p1] (px). */

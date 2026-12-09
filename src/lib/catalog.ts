@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import type { WeekendDay, WeekdayKey, WeekSchedule } from '../types';
 import { normalizePauseReasons, type PauseReason } from './pauseReasons';
 import { normalizeMarkings, type Marking } from './markings';
+import { normalizeShifts, type Shift } from './shifts';
 export type { WeekdayKey, WeekSchedule } from '../types';
 
 export interface Company {
@@ -54,6 +55,8 @@ export interface CompanySettings {
   pauseReasons: PauseReason[];
   /** The standard markings offered on the Marcatura page. */
   markings: Marking[];
+  /** "Turni": the shifts the line is worked in (the «Grafico» by shifts). */
+  shifts: Shift[];
 }
 
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
@@ -71,6 +74,7 @@ export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   completedRetentionDays: 90,
   pauseReasons: [],
   markings: [],
+  shifts: [],
 };
 
 function parseDay(raw: unknown): WeekendDay {
@@ -118,6 +122,7 @@ export function normalizeCompanySettings(raw: unknown): CompanySettings {
     completedRetentionDays: intIn(p.completedRetentionDays, 90, 1, 90),
     pauseReasons: normalizePauseReasons(p.pauseReasons),
     markings: normalizeMarkings(p.markings),
+    shifts: normalizeShifts(p.shifts),
   };
 }
 
