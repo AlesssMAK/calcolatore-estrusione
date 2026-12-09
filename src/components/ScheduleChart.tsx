@@ -1061,7 +1061,14 @@ export default function ScheduleChart({
             style={
               horizontal
                 ? { left: 0, padding: '0 6px', lineHeight: `${DAY}px` }
-                : { top: top0, padding: '6px 0', lineHeight: `${DAY}px`, writingMode: 'vertical-rl' }
+                : {
+                    top: top0,
+                    padding: '6px 0',
+                    lineHeight: `${DAY}px`,
+                    // (read from below, as the blocks' names)
+                    writingMode: 'vertical-rl',
+                    transform: 'rotate(180deg)',
+                  }
             }
           >
             {room < 72 ? parts.date : name}
