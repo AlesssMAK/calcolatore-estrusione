@@ -138,8 +138,23 @@ function stepsOf(r: ScheduledOrder, row: number): Step[] {
   return t(r.end) > t(r.start) ? [{ row, sizeIdx: null, start: t(r.start), end: t(r.end) }] : [];
 }
 
-/** The stretches of `spans` (merged) — and `cut` taken out of them. */
-function subtract(spans: Span[], cut: Span[]): Span[] {
+/** `spans` as one where they overlap or touch, in time order. */
+export function mergeSpans(spans: Span[]): Span[] {
+  const list = spans
+    .map((s) => ({ start: t(s.start), end: t(s.end) }))
+    .filter((s) => s.end > s.start)
+    .sort((a, b) => a.start - b.start);
+  const out: { start: number; end: number }[] = [];
+  for (const s of list) {
+    const last = out[out.length - 1];
+    if (last && s.start <= last.end) last.end = Math.max(last.end, s.end);
+    else out.push({ ...s });
+  }
+  return out.map((s) => ({ start: new Date(s.start), end: new Date(s.end) }));
+}
+
+/** `spans` with `cut` taken out of them (the pieces left a minute or more). */
+export function subtractSpans(spans: Span[], cut: Span[]): Span[] {
   let out = spans.map((s) => ({ start: t(s.start), end: t(s.end) }));
   for (const c of cut) {
     const cs = t(c.start);
@@ -339,7 +354,7 @@ export function chartModel(
   const liveStops = live.length > 0 ? resultStops({ ...result, rows: live }) : [];
   const hold = result.hold && t(result.hold.end) > t(result.hold.start) ? result.hold : null;
   const stops: ChartStop[] = [
-    ...subtract([...doneStops, ...liveStops], hold ? [hold] : []).map((s, k) => ({
+    ...subtractSpans([...doneStops, ...liveStops], hold ? [hold] : []).map((s, k) => ({
       key: `stop:${k}`,
       start: s.start,
       end: s.end,
