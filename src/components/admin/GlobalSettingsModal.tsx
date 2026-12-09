@@ -13,6 +13,8 @@ import { ModalActions } from './adminUi';
 import { adminLabelCls } from './adminStyles';
 import PauseReasonsSection from './PauseReasonsSection';
 import MarkingsSection from './MarkingsSection';
+import ShiftsSection from './ShiftsSection';
+import { normalizeShifts } from '../../lib/shifts';
 import BareButton from '../BareButton';
 import { CloseIcon } from '../ActionIcons';
 
@@ -88,7 +90,11 @@ export default function GlobalSettingsModal({
   const onSave = async () => {
     setSaving(true);
     setError(null);
-    const { settings, error: err } = await patchCompanySettings(companyId, draft);
+    // (the shifts as they're read back: the nameless named, none of nothing)
+    const { settings, error: err } = await patchCompanySettings(companyId, {
+      ...draft,
+      shifts: normalizeShifts(draft.shifts),
+    });
     setSaving(false);
     if (err || !settings) {
       setError(err ?? 'Errore');
@@ -216,6 +222,11 @@ export default function GlobalSettingsModal({
               </div>
             )}
           </section>
+
+          <ShiftsSection
+            shifts={draft.shifts}
+            onChange={(shifts) => setDraft({ ...draft, shifts })}
+          />
 
           {/* Buffer linea */}
           <section>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GlobalSettings, Order, ScheduledOrder, ScheduleResult } from '../types';
 import { calculateSchedule } from './calculator';
-import { chartAxis, chartModel, chartTicks } from './chartModel';
+import { chartAxis, chartModel, chartTicks, periodTotals } from './chartModel';
 
 const fri = (h: number, m = 0) => new Date(2026, 11, 11, h, m); // Fri 11.12.2026
 const settings = (startAt: Date, extra: Partial<GlobalSettings> = {}) =>
@@ -245,5 +245,66 @@ describe('the scale', () => {
     const ticks = chartTicks(axis, 60);
     expect(ticks.map((k) => new Date(k.at).getHours())).toEqual([8, 9, 10, 20, 21]);
     expect(ticks.map((k) => k.day)).toEqual([true, false, false, false, false]);
+  });
+});
+
+describe('a period', () => {
+  const two = () =>
+    plan([
+      {
+        id: 'a',
+        speedMPerMin: 1,
+        sizes: [
+          { sheets: 30, length: 1000 },
+          { sheets: 15, length: 2000 },
+        ],
+      },
+      { id: 'b', speedMPerMin: 1, sizes: [{ sheets: 60, length: 1000 }] },
+    ]);
+
+  it('what is made in it: the parts of the sizes and orders inside', () => {
+    const m = chartModel(two())!;
+    expect(m.unit).toBe('sheets');
+    // a's second size (08:30–09:00) and half of b (09:00–09:30)
+    expect(periodTotals(m, fri(8, 30), fri(9, 30))).toEqual({
+      orders: 2,
+      count: 45,
+      meters: 60,
+      minutes: 60,
+      stopMinutes: 0,
+    });
+    // all of it
+    expect(periodTotals(m, fri(6), fri(12))).toMatchObject({ orders: 2, count: 105, meters: 120, minutes: 120 });
+    // nothing then
+    expect(periodTotals(m, fri(12), fri(14))).toMatchObject({ orders: 0, count: null, meters: 0, minutes: 0 });
+    // (under half a minute of it: not counted)
+    expect(periodTotals(m, new Date(fri(10).getTime() - 15_000), fri(12)).orders).toBe(0);
+  });
+
+  it('a stop in it: its time; nothing made in it counted', () => {
+    const r = plan([{ id: 'a', speedMPerMin: 1, sizes: [{ sheets: 1, length: 3_000_000 }] }], fri(8));
+    const m = chartModel(r)!;
+    const longest = m.stops.reduce((a, s) =>
+      s.end.getTime() - s.start.getTime() > a.end.getTime() - a.start.getTime() ? s : a,
+    );
+    const len = (longest.end.getTime() - longest.start.getTime()) / 60_000;
+    expect(periodTotals(m, longest.start, longest.end)).toMatchObject({ orders: 0, minutes: 0, stopMinutes: len });
+    // an hour each side: an hour made each side
+    const hour = 3_600_000;
+    const around = periodTotals(m, new Date(longest.start.getTime() - hour), new Date(longest.end.getTime() + hour));
+    expect(around.orders).toBe(1);
+    expect(around.minutes).toBeCloseTo(120, 5);
+    expect(around.meters).toBeCloseTo(120, 5);
+    expect(around.stopMinutes).toBe(len);
+  });
+
+  it('the order on the line: what was made of it before the plan too', () => {
+    const r = plan([
+      { id: 'a', speedMPerMin: 1, sizes: [{ sheets: 60, length: 1000 }] },
+      { id: 'b', speedMPerMin: 1, sizes: [{ sheets: 60, length: 1000 }] },
+    ]);
+    const m = chartModel(r, [], fri(9, 20), { followPlan: true })!;
+    expect(periodTotals(m, fri(9), fri(9, 20))).toMatchObject({ orders: 1, count: 20, meters: 20, minutes: 20 });
+    expect(periodTotals(m, fri(9), fri(10))).toMatchObject({ orders: 1, count: 60, meters: 60, minutes: 60 });
   });
 });

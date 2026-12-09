@@ -18,6 +18,7 @@ import {
   chartAxis,
   chartTicks,
   mergeSpans,
+  periodTotals,
   subtractSpans,
   type ChartModel,
   type ChartPiece,
@@ -25,7 +26,10 @@ import {
   type ChartStop,
   type ChartTarget,
 } from '../utils/chartModel';
+import { periodKinds, periodOf, PERIOD_KINDS, type Period, type PeriodKind } from '../utils/chartPeriod';
 import { formatDayParts, formatDuration, formatSpan } from '../utils/format';
+import type { Span } from '../utils/lineStops';
+import { shiftRuns, type Shift } from '../lib/shifts';
 import { matchesAll, normalizeText, searchWords } from '../utils/search';
 import { flashJump } from '../utils/tapToJump';
 
@@ -36,6 +40,9 @@ const STEPS = [15, 30, 60, 120, 240, 360, 720, 1440];
 const ORIENT_KEY = 'chart.orientation';
 /** The calcs taken off the company's chart (their ids). */
 const HIDDEN_KEY = 'chart.hidden';
+/** The period shown (the company's chart: `.company` after it). */
+const PERIOD_KEY = 'chart.period';
+const NO_SHIFTS: Shift[] = [];
 /** Room before the first moment and after the last (px). */
 const PAD = 14;
 
@@ -47,6 +54,8 @@ const V = { axis: 60, block: 18, gap: 6, lane: 144, head: 30 };
 const H = { axis: 50, block: 22, gap: 6, main: 120, head: 24 };
 /** The days' band: over the hours (across), beside them (down). */
 const DAY = 18;
+/** The shifts' band, under / beside the days' (when there are shifts). */
+const SHIFT_BAND = 13;
 /** Between two orders' figures (px). */
 const FIG_GAP = 4;
 /** A size's white box in from its order's edge (px). */
@@ -54,6 +63,36 @@ const INSET = 2;
 /** Down the page, an order narrower than this (px): its words written down
  *  it, beside its sizes. */
 const NARROW = 200;
+
+/** How long a stretch with nothing made is drawn at most (px) — a shift
+ *  or two shown: as long as it is (no squeezing in so little time). */
+const capOf = (pxPerHour: number, horizontal: boolean, squeeze = true) =>
+  squeeze ? Math.max(horizontal ? 104 : 64, pxPerHour) : Infinity;
+
+/** The scale (px an hour) `start`–`end` fills `room` px at — down the
+ *  page, not under 48 px an hour (an hour's words still read). */
+function fitPx(
+  start: Date,
+  end: Date,
+  busy: Span[],
+  marks: Date[],
+  horizontal: boolean,
+  room: number,
+  squeeze = true,
+) {
+  const len = (px: number) =>
+    chartAxis(start, end, busy, marks, px, capOf(px, horizontal, squeeze)).length + 2 * PAD;
+  let lo = horizontal ? ZOOM[0] : 48;
+  let hi = ZOOM[ZOOM.length - 1];
+  if (len(lo) >= room) return lo;
+  if (len(hi) <= room) return hi;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (len(mid) <= room) lo = mid;
+    else hi = mid;
+  }
+  return Math.floor(lo);
+}
 
 /** A group's fill (Order.sizeGroupStyle.fill). */
 const GROUP_FILL = ['', 'bg-pink-50', 'bg-amber-50', 'bg-green-50'];
@@ -88,6 +127,8 @@ interface Props {
   /** The company's chart: each calc's name over its lane, a calc taken off
    *  it, an order found by its number lit up. */
   filters?: boolean;
+  /** The company's shifts: the chart by shifts, and where they change. */
+  shifts?: Shift[];
 }
 
 /**
@@ -109,6 +150,7 @@ export default function ScheduleChart({
   onOpen,
   onOpenLane,
   filters = false,
+  shifts = NO_SHIFTS,
 }: Props) {
   const { t, i18n } = useTranslation();
   const lang = i18n.resolvedLanguage ?? 'it';
@@ -192,6 +234,30 @@ export default function ScheduleChart({
     }
   };
 
+  // The period shown (as last picked here): a shift, two, a working day, a
+  // week — ‹ › the ones before / after — or all of it.
+  const kinds = periodKinds(shifts);
+  const periodKey = filters ? `${PERIOD_KEY}.company` : PERIOD_KEY;
+  const [kindPicked, setKindPicked] = useState<PeriodKind>(() => {
+    try {
+      const v = localStorage.getItem(periodKey) as PeriodKind | null;
+      return v && PERIOD_KINDS.includes(v) ? v : 'all';
+    } catch {
+      return 'all';
+    }
+  });
+  const kind: PeriodKind = kinds.includes(kindPicked) ? kindPicked : 'all';
+  const [offset, setOffset] = useState(0);
+  const period = useMemo(() => periodOf(kind, offset, now, shifts), [kind, offset, now, shifts]);
+  const squeezes = (p: Period | null) => !p || p.kind === 'day' || p.kind === 'week';
+  // What's made on the lanes shown; the pauses' and stops' edges.
+  const busyShown = () => shown.flatMap((l) => l.model.busy);
+  const marksShown = () =>
+    shown.flatMap(({ model: m }) => [
+      ...m.pauses.flatMap((p) => [p.start, p.end]),
+      ...m.stops.flatMap((s) => [s.start, s.end]),
+    ]);
+
   // The first scale: the shortest thing made wide enough for its words
   // (across: a size's measure; down: its lines).
   const [zoom, setZoom] = useState(() => {
@@ -217,26 +283,72 @@ export default function ScheduleChart({
     const fit = horizontal && hours > 0 ? ZOOM.findLastIndex((z) => hours * z <= room) : -1;
     return Math.min(Math.max(i < 0 ? ZOOM.length - 1 : i, fit, 1), ZOOM.length - 2);
   });
-  const pxPerHour = ZOOM[zoom];
+  // The chart's box: its scroll is the chart's. How wide it is; how tall it
+  // can be — to the page's foot (it's no taller than the chart in it).
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState(() => ({
+    w: Math.min(window.innerWidth, 1152) - 32,
+    h: window.innerHeight - 260,
+  }));
+  const boxRef = useCallback((el: HTMLDivElement | null) => {
+    scrollerRef.current = el;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const foot = el.parentElement;
+      const below = foot ? parseFloat(getComputedStyle(foot).paddingBottom) || 0 : 0;
+      const w = el.clientWidth;
+      const h = Math.round(
+        foot
+          ? foot.getBoundingClientRect().bottom - below - el.getBoundingClientRect().top - (el.offsetHeight - el.clientHeight)
+          : el.clientHeight,
+      );
+      setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    // (what's above it in its column: the period's words may take a line more)
+    for (const near of [el.parentElement, el.previousElementSibling]) if (near) ro.observe(near);
+    return () => {
+      ro.disconnect();
+      scrollerRef.current = null;
+    };
+  }, []);
+  const boxW = box.w;
+  // A period: a scale of its own, as big as the box — till − / +.
+  const [fitted, setFitted] = useState(true);
+  const room = horizontal ? box.w : box.h - (named ? V.head : 0);
+  const fit = useMemo(
+    () =>
+      fitted && period
+        ? fitPx(period.start, period.end, busyShown(), marksShown(), horizontal, room, squeezes(period))
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fitted, period, shown, horizontal, room],
+  );
+  const pxPerHour = fit ?? ZOOM[zoom];
 
   // One scale for all the lanes shown.
   const range = useMemo(() => {
     if (shown.length === 0) return null;
+    if (period) return { start: period.start, end: period.end };
     return {
       start: new Date(Math.min(...shown.map((l) => l.model.start.getTime()))),
       end: new Date(Math.max(...shown.map((l) => l.model.end.getTime()))),
     };
-  }, [shown]);
+  }, [shown, period]);
   const axis = useMemo(() => {
     if (!range) return null;
-    const marks = shown.flatMap(({ model: m }) => [
-      ...m.pauses.flatMap((p) => [p.start, p.end]),
-      ...m.stops.flatMap((s) => [s.start, s.end]),
-    ]);
     // (across: room for its words in a squeezed stop)
-    const cap = Math.max(horizontal ? 104 : 64, pxPerHour);
-    return chartAxis(range.start, range.end, shown.flatMap((l) => l.model.busy), marks, pxPerHour, cap);
-  }, [range, shown, pxPerHour, horizontal]);
+    return chartAxis(
+      range.start,
+      range.end,
+      busyShown(),
+      marksShown(),
+      pxPerHour,
+      capOf(pxPerHour, horizontal, squeezes(period)),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range, shown, pxPerHour, horizontal, period]);
   const step = STEPS.find((m) => (m / 60) * pxPerHour >= (horizontal ? 56 : 40)) ?? 1440;
   const ticks = useMemo(() => (axis ? chartTicks(axis, step) : []), [axis, step]);
   // The days, each where it is on the scale (the first from the scale's
@@ -257,6 +369,11 @@ export default function ScheduleChart({
     }
     return out;
   }, [range, axis]);
+  // The shifts on the scale.
+  const runs = useMemo(
+    () => (range && shifts.length > 0 ? shiftRuns(shifts, range.start, range.end) : []),
+    [range, shifts],
+  );
 
   // An order found by its number: lit up, the rest faded; ‹ › go through them.
   const [query, setQuery] = useState('');
@@ -272,6 +389,7 @@ export default function ScheduleChart({
                 .filter(
                   (p) =>
                     !(p.part && p.part.k > 1) &&
+                    (!range || (p.end > range.start && p.start < range.end)) &&
                     !!p.orderNumber &&
                     matchesAll(normalizeText(p.orderNumber), words),
                 )
@@ -279,30 +397,20 @@ export default function ScheduleChart({
             )
             .sort((a, b) => a.piece.start.getTime() - b.piece.start.getTime())
         : [],
-    [searching, shown, words],
+    [searching, shown, words, range],
   );
   const lit = useMemo(() => new Set(matches.map((m) => `${m.lane}|${m.piece.orderId}`)), [matches]);
   const at = matches.length > 0 ? Math.min(cur, matches.length - 1) : -1;
 
-  // The chart's box: its scroll is the chart's.
   const pageRef = useRef<HTMLDivElement>(null);
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  // How wide the box is (down the page: how much room an order has).
-  const [boxW, setBoxW] = useState(() => Math.min(window.innerWidth, 1152) - 32);
-  const boxRef = useCallback((el: HTMLDivElement | null) => {
-    scrollerRef.current = el;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setBoxW(el.clientWidth));
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      scrollerRef.current = null;
-    };
-  }, []);
   // What the names' row (down) / the scale's row (across) and the scale's
   // column (down) cover of the box.
-  const top0 = horizontal ? H.axis : named ? V.head : 0;
-  const left0 = horizontal ? 0 : V.axis;
+  // (a band more for the shifts)
+  const shiftBand = shifts.length > 0 ? SHIFT_BAND : 0;
+  const axisH = H.axis + shiftBand;
+  const axisW = V.axis + shiftBand;
+  const top0 = horizontal ? axisH : named ? V.head : 0;
+  const left0 = horizontal ? 0 : axisW;
 
   // Zooming keeps the moment in the middle of the box where it is.
   const anchorRef = useRef<number | null>(null);
@@ -314,8 +422,25 @@ export default function ScheduleChart({
       : sc.scrollTop + (top0 + sc.clientHeight) / 2 - top0;
     return axis.time(p - PAD);
   };
+  const pickKind = (k: PeriodKind) => {
+    setKindPicked(k);
+    setOffset(0);
+    try {
+      localStorage.setItem(periodKey, k);
+    } catch {
+      /* ignore */
+    }
+    setFitted(true);
+  };
   const changeZoom = (by: number) => {
     anchorRef.current = middle();
+    if (fit != null) {
+      // (from a period's own scale: the next of the steps)
+      const i = by > 0 ? ZOOM.findIndex((z) => z > fit) : ZOOM.findLastIndex((z) => z < fit);
+      setZoom(i >= 0 ? i : by > 0 ? ZOOM.length - 1 : 0);
+      setFitted(false);
+      return;
+    }
     setZoom((z) => Math.min(Math.max(z + by, 0), ZOOM.length - 1));
   };
   const showMoment = (ms: number) => {
@@ -370,12 +495,19 @@ export default function ScheduleChart({
     else scrollerRef.current?.scrollTo({ left: 0, top: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [horizontal]);
+  const periodAt = period ? `${period.start.getTime()}|${period.end.getTime()}` : '';
+  useLayoutEffect(() => {
+    if (nowIn) showMoment(now.getTime());
+    else scrollerRef.current?.scrollTo({ left: 0, top: 0 });
+    // (and when its scale follows the box)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodAt, fit]);
   useLayoutEffect(() => {
     const ms = anchorRef.current;
     anchorRef.current = null;
     if (ms != null) showMoment(ms);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoom]);
+  }, [pxPerHour]);
   // A number typed: on the first order found.
   useLayoutEffect(() => {
     showMatch(0);
@@ -434,7 +566,7 @@ export default function ScheduleChart({
           <button
             type="button"
             onClick={() => changeZoom(-1)}
-            disabled={zoom === 0}
+            disabled={pxPerHour <= ZOOM[0]}
             title={t('chart.zoomOut')}
             aria-label={t('chart.zoomOut')}
             className="flex h-8 w-8 items-center justify-center text-ink-soft transition hover:text-ink disabled:opacity-40"
@@ -445,7 +577,7 @@ export default function ScheduleChart({
           <button
             type="button"
             onClick={() => changeZoom(1)}
-            disabled={zoom === ZOOM.length - 1}
+            disabled={pxPerHour >= ZOOM[ZOOM.length - 1]}
             title={t('chart.zoomIn')}
             aria-label={t('chart.zoomIn')}
             className="flex h-8 w-8 items-center justify-center text-ink-soft transition hover:text-ink disabled:opacity-40"
@@ -589,11 +721,121 @@ export default function ScheduleChart({
     </div>
   );
 
+  /** The period in words: «Oggi · mer 09.12», «● Turno 2 · mer 09.12 ·
+   *  14:00–22:00», «Questa settimana · 07.12 – 13.12». */
+  const periodLabel = (p: Period) => {
+    const a = formatDayParts(p.start, lang, true);
+    if (p.kind === 'day') {
+      const rel = ({ [-1]: 'yesterday', 0: 'today', 1: 'tomorrow' } as Record<number, string>)[p.offset];
+      return `${rel ? `${t(`chart.period.${rel}`)} · ` : ''}${a.day} ${a.date}`;
+    }
+    if (p.kind === 'week') {
+      const last = formatDayParts(new Date(p.end.getTime() - 1), lang, true);
+      const rel = ({ [-1]: 'lastWeek', 0: 'thisWeek', 1: 'nextWeek' } as Record<number, string>)[p.offset];
+      return `${t(`chart.period.${rel ?? 'week'}`)} · ${a.date} – ${last.date}`;
+    }
+    const b = formatDayParts(p.end, lang, true);
+    return `${p.current ? '● ' : ''}${p.runs.map((r) => r.shift.name).join(' + ')} · ${a.day} ${a.date} · ${a.time}–${b.time}`;
+  };
+  const num = (n: number) => Math.round(n).toLocaleString(lang);
+  /** What each calc shown makes in the period: its orders, pieces, meters,
+   *  production time; how long its line stands still in it. */
+  const totals = (p: Period) => (
+    <ul className="mt-1.5 space-y-0.5 text-xs text-ink-soft">
+      {shown.map((l) => {
+        const sum = periodTotals(l.model, p.start, p.end);
+        const words = [
+          ...(sum.orders === 0
+            ? [t('chart.period.nothing')]
+            : [
+                t('chart.period.orders', { count: sum.orders }),
+                ...(sum.count != null
+                  ? [`${num(sum.count)} ${t(l.model.unit === 'profiles' ? 'report.unitProfiles' : 'report.unitSheets')}`]
+                  : []),
+                `${num(sum.meters)} m`,
+                t('chart.work', { time: dur(Math.round(sum.minutes)) }),
+              ]),
+          ...(sum.stopMinutes >= 1 ? [`⏸ ${t('chart.stop')} ${dur(Math.round(sum.stopMinutes))}`] : []),
+        ];
+        return (
+          <li key={l.key} className="leading-4">
+            {named && <span className="font-semibold text-ink">{l.label}: </span>}
+            <span className={sum.orders > 0 ? 'text-ink' : ''}>{words.join(' · ')}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const arrowCls =
+    'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-neutral-300 bg-white text-lg leading-none text-ink-soft shadow-sm transition hover:border-brand-500 hover:text-brand-600';
+  const periodBar = (
+    <div className="no-print mx-auto w-full max-w-6xl shrink-0 px-3 pt-2 sm:px-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="radiogroup"
+          aria-label={t('chart.period.label')}
+          className="flex max-w-full shrink-0 overflow-x-auto rounded-md border border-neutral-300 bg-white p-0.5 shadow-sm"
+        >
+          {kinds.map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={kind === k}
+              onClick={() => pickKind(k)}
+              className={`h-7 shrink-0 rounded px-2.5 text-xs font-medium whitespace-nowrap transition sm:text-sm ${
+                kind === k ? 'bg-brand-600 text-white' : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              {t(`chart.period.${k}`)}
+            </button>
+          ))}
+        </div>
+        {period && (
+          <div className="flex min-w-0 flex-1 basis-full items-center gap-1.5 sm:basis-0">
+            <button
+              type="button"
+              onClick={() => setOffset((o) => o - 1)}
+              title={t('chart.period.prev')}
+              aria-label={t('chart.period.prev')}
+              className={arrowCls}
+            >
+              ‹
+            </button>
+            <span className="line-clamp-2 min-w-0 flex-1 text-center text-sm leading-tight font-semibold text-ink tabular-nums">
+              {periodLabel(period)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setOffset((o) => o + 1)}
+              title={t('chart.period.next')}
+              aria-label={t('chart.period.next')}
+              className={arrowCls}
+            >
+              ›
+            </button>
+            {offset !== 0 && (
+              <button
+                type="button"
+                onClick={() => setOffset(0)}
+                className="h-8 shrink-0 rounded-md border border-neutral-300 bg-white px-2 text-xs font-medium text-ink shadow-sm transition hover:border-brand-500 hover:text-brand-600"
+              >
+                {t('chart.period.back')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {period && shown.length > 0 && totals(period)}
+    </div>
+  );
+
   const page = (body: ReactNode, narrow = false) => (
     // The page's height: the box takes what's left of the screen.
     <div ref={pageRef} className="flex h-dvh flex-col">
       {toolbar}
       {filterBar}
+      {drawable.length > 0 && periodBar}
       {body && (
         <div
           className={`mx-auto flex min-h-0 w-full flex-1 flex-col px-3 pt-2 pb-3 sm:px-4 ${
@@ -616,12 +858,16 @@ export default function ScheduleChart({
   }
 
   const P = (d: Date | number) => PAD + axis.pos(d);
+  // (what's out of the period: not drawn; across its edges: cut there)
+  const r0 = range.start.getTime();
+  const r1 = range.end.getTime();
+  const inRange = (x: { start: Date; end: Date }) => x.end.getTime() > r0 && x.start.getTime() < r1;
   const length = axis.length + 2 * PAD;
   const L = horizontal ? H : V;
   const several = named && shown.length > 1;
   // Down the page: how wide a lane is (they share the box, each at least
   // V.lane wide).
-  const laneW = several ? Math.max(V.lane, (boxW - V.axis) / shown.length) : boxW - V.axis;
+  const laneW = several ? Math.max(V.lane, (boxW - axisW) / shown.length) : boxW - axisW;
 
   /** Where a lane's blocks and orders are across it. */
   const crossOf = (m: ChartModel) => {
@@ -700,6 +946,18 @@ export default function ScheduleChart({
       }))
       .filter(({ a, b }) => b > a && P(b) - P(a) >= 4)
       .sort((u, v) => u.a - v.a);
+  /** An order going on before / after the period shown: its edge there
+   *  fading out. */
+  const fadeOut = (a: boolean, b: boolean): CSSProperties => {
+    if (!a && !b) return {};
+    const dir = horizontal ? 'to right' : 'to bottom';
+    const stops = [
+      ...(a ? ['rgb(0 0 0 / 0.3) 0', '#000 12px'] : ['#000 0']),
+      ...(b ? ['#000 calc(100% - 12px)', 'rgb(0 0 0 / 0.3) 100%'] : ['#000 100%']),
+    ];
+    const mask = `linear-gradient(${dir}, ${stops.join(', ')})`;
+    return { maskImage: mask, WebkitMaskImage: mask };
+  };
   /** A piece of an order cut where the line stands still: square on that
    *  side (`before`: its start, `after`: its end), flush with the stop. */
   const cutCorners = (before: boolean, after: boolean): CSSProperties => {
@@ -737,6 +995,10 @@ export default function ScheduleChart({
     }
     if (ms(p.end) > from) parts.push({ f0: from, f1: ms(p.end) });
     if (parts.length === 0) parts.push({ f0: ms(p.start), f1: ms(p.end) });
+    // In the period shown: the pieces in it, as far as its edges.
+    const seen = parts
+      .map((q, k) => ({ ...q, k, g0: Math.max(q.f0, r0), g1: Math.min(q.f1, r1) }))
+      .filter((q) => q.g1 > q.g0);
 
     const badge = (
       <span
@@ -775,21 +1037,24 @@ export default function ScheduleChart({
       </div>
     );
 
-    return parts.map(({ f0, f1 }, k) => {
+    return seen.map(({ f0, f1, g0, g1, k }) => {
       const before = k > 0;
       const after = k < parts.length - 1;
-      const p0 = P(f0);
-      const p1 = P(f1);
+      // (going on out of the period)
+      const edgeA = f0 < r0;
+      const edgeB = f1 > r1;
+      const p0 = P(g0);
+      const p1 = P(g1);
       // (a gap between two orders' figures; none where it's torn)
       const g = Math.min(FIG_GAP / 2, (p1 - p0) / 4);
-      const o0 = p0 + (before ? 0 : g);
-      const len = p1 - (after ? 0 : g) - o0;
+      const o0 = p0 + (before || edgeA ? 0 : g);
+      const len = p1 - (after || edgeB ? 0 : g) - o0;
       /** Where a moment is in the figure. */
       const at = (d: Date | number) => P(d) - o0;
       // Its sizes in this piece.
       const secs = p.sections.flatMap((s) => {
-        const a = Math.max(ms(s.start), f0);
-        const b = Math.min(ms(s.end), f1);
+        const a = Math.max(ms(s.start), g0);
+        const b = Math.min(ms(s.end), g1);
         return b > a ? [{ s, a, b, cut: a > ms(s.start) || b < ms(s.end) }] : [];
       });
       // Its size groups, each a frame round its sizes.
@@ -801,8 +1066,8 @@ export default function ScheduleChart({
         else frames.push([]);
       }
       // What's made of it, in this piece.
-      const ma = p.made ? Math.max(ms(p.made.start), f0) : 0;
-      const mb = p.made ? Math.min(ms(p.made.end), f1) : 0;
+      const ma = p.made ? Math.max(ms(p.made.start), g0) : 0;
+      const mb = p.made ? Math.min(ms(p.made.end), g1) : 0;
       const madeHere = p.made && mb > ma ? { a: Math.max(at(ma), 0), b: Math.min(at(mb), len) } : null;
 
       /** A size's white box from `a` to `b` in the figure: as many of its
@@ -873,7 +1138,7 @@ export default function ScheduleChart({
               : [];
         };
 
-      const torn = before || after;
+      const torn = before || after || edgeA || edgeB;
       // Its words: all of them on its first piece; on the next, when it
       // starts again, until when (its end, on the last).
       const restarts = `↳ ${t('chart.restarts', { when: dayTime(f0) })}`;
@@ -960,7 +1225,8 @@ export default function ScheduleChart({
           } ${searching && !found ? 'opacity-30' : ''}`}
           style={{
             ...place(x, o0, o0 + len, x.mainAt, x.crossEnd),
-            ...cutCorners(before, after),
+            ...cutCorners(before || edgeA, after || edgeB),
+            ...fadeOut(edgeA, edgeB),
           }}
         >
           {/* What's made of it already: green. */}
@@ -1008,7 +1274,7 @@ export default function ScheduleChart({
                 0,
                 len,
                 torn
-                  ? sizeWords({ label: p.label, minutes: p.minutes, a: f0, b: f1, cut: true })
+                  ? sizeWords({ label: p.label, minutes: p.minutes, a: g0, b: g1, cut: true })
                   : (lines) => (lines >= 1 ? [p.label] : []),
               )}
           {madeHere && (
@@ -1036,7 +1302,7 @@ export default function ScheduleChart({
     return (
       <>
         {/* The blocks, beside the orders. */}
-        {m.blocks.map((b) => (
+        {m.blocks.filter(inRange).map((b) => (
           <div
             key={b.n}
             title={`${t('orders.block', { n: b.n })} · ${formatSpan(b.start, b.end)}`}
@@ -1051,11 +1317,11 @@ export default function ScheduleChart({
           </div>
         ))}
 
-        {m.pieces.map((p) => piece(l.key, look, p, m.stops))}
+        {m.pieces.filter(inRange).map((p) => piece(l.key, look, p, m.stops))}
 
         {/* An order torn by a stop: a dashed line from a piece of it to the
             next, across the stop. */}
-        {m.pieces.flatMap((p) =>
+        {m.pieces.filter(inRange).flatMap((p) =>
           cutsOf(p, m.stops).map((c) => {
             const color = p.done ? 'var(--color-success)' : 'var(--color-brand-600)';
             const off = searching && !lit.has(`${l.key}|${p.orderId}`);
@@ -1085,7 +1351,7 @@ export default function ScheduleChart({
         )}
 
         {/* The pauses: between two orders, or in one (between its sizes). */}
-        {m.pauses.map((q) => {
+        {m.pauses.filter(inRange).map((q) => {
           const hex = pauseColorHex(q.reason?.color);
           const p0 = P(q.start);
           const p1 = P(q.end);
@@ -1129,7 +1395,9 @@ export default function ScheduleChart({
         {[
           ...m.stops.map((s) => ({ ...s, idle: false })),
           ...(idleStops.get(l.key) ?? []).map((s) => ({ ...s, idle: true })),
-        ].map((s) => {
+        ]
+          .filter(inRange)
+          .map((s) => {
           const hex = s.hold ? pauseColorHex(s.hold.reason?.color) : '#475569';
           const p0 = P(s.start);
           const p1 = P(s.end);
@@ -1233,11 +1501,56 @@ export default function ScheduleChart({
     );
   });
 
+  // The shifts: a band under the days' (across) / beside it (down) — each
+  // one's name where it starts, staying in view while it's on the screen.
+  const shiftBandEls = runs.map((r) => {
+    const a = P(Math.max(r.start.getTime(), r0));
+    const b = P(Math.min(r.end.getTime(), r1));
+    const room = b - a;
+    if (room < 2) return null;
+    const words =
+      room >= 120 ? `${r.shift.name} · ${formatDayParts(r.start, lang, true).time}–${formatDayParts(r.end, lang, true).time}` : r.shift.name;
+    return (
+      <div
+        key={`${r.idx}:${r.start.getTime()}`}
+        title={`${r.shift.name} · ${formatSpan(r.start, r.end)}`}
+        className={`absolute overflow-clip border-neutral-400 bg-white ${
+          r.start.getTime() > r0 ? (horizontal ? 'border-l border-dashed' : 'border-t border-dashed') : ''
+        }`}
+        style={
+          horizontal
+            ? { left: a, width: room, top: DAY, height: SHIFT_BAND }
+            : { top: a, height: room, left: DAY, width: SHIFT_BAND }
+        }
+      >
+        {room >= 30 && (
+          <div
+            className="sticky w-max text-[9px] font-semibold whitespace-nowrap text-ink-soft"
+            style={
+              horizontal
+                ? { left: 0, padding: '0 4px', lineHeight: `${SHIFT_BAND}px` }
+                : {
+                    top: top0,
+                    padding: '4px 0',
+                    lineHeight: `${SHIFT_BAND}px`,
+                    writingMode: 'vertical-rl',
+                    transform: 'rotate(180deg)',
+                  }
+            }
+          >
+            {words}
+          </div>
+        )}
+      </div>
+    );
+  });
+
   // The scale: the days, under / beside them a line a tick; «≈» where it's
   // squeezed — in its own column / row, which stays in view.
   const scale = (
     <>
       {dayBand}
+      {shiftBandEls}
       {ticks.map((k) => (
         <Fragment key={k.at}>
           <div
@@ -1253,10 +1566,10 @@ export default function ScheduleChart({
             className="pointer-events-none absolute text-[10px] leading-3 whitespace-nowrap text-ink-soft tabular-nums sm:text-[11px]"
             style={
               horizontal
-                ? { left: P(k.at), top: DAY + 3, transform: 'translateX(-50%)', textAlign: 'center' }
+                ? { left: P(k.at), top: DAY + shiftBand + 3, transform: 'translateX(-50%)', textAlign: 'center' }
                 : {
                     top: P(k.at),
-                    left: DAY,
+                    left: DAY + shiftBand,
                     width: V.axis - DAY - 8,
                     transform: 'translateY(-50%)',
                     textAlign: 'right',
@@ -1276,8 +1589,8 @@ export default function ScheduleChart({
             className="pointer-events-none absolute flex items-center justify-center text-sm font-bold text-ink-soft"
             style={
               horizontal
-                ? { left: PAD + s.p0, width: s.p1 - s.p0, top: DAY + 2, height: 16 }
-                : { top: PAD + s.p0, height: s.p1 - s.p0, left: DAY, width: V.axis - DAY - 8 }
+                ? { left: PAD + s.p0, width: s.p1 - s.p0, top: DAY + shiftBand + 2, height: 16 }
+                : { top: PAD + s.p0, height: s.p1 - s.p0, left: DAY + shiftBand, width: V.axis - DAY - 8 }
             }
           >
             ≈
@@ -1286,7 +1599,7 @@ export default function ScheduleChart({
       {nowIn && (
         <span
           className="pointer-events-none absolute z-[1] rounded bg-sky-600 px-1 text-[10px] leading-4 font-semibold whitespace-nowrap text-white"
-          style={horizontal ? { left: P(now) + 2, bottom: 2 } : { left: DAY, top: P(now) - 7 }}
+          style={horizontal ? { left: P(now) + 2, bottom: 2 } : { left: DAY + shiftBand, top: P(now) - 7 }}
         >
           {t('chart.now')}
         </span>
@@ -1308,6 +1621,22 @@ export default function ScheduleChart({
           }
         />
       ))}
+      {runs
+        .filter((r) => r.start.getTime() > r0 && r.start.getTime() < r1)
+        .map((r) => (
+          <div
+            key={`s${r.idx}:${r.start.getTime()}`}
+            aria-hidden
+            className={`pointer-events-none absolute border-dashed border-neutral-400/80 ${
+              horizontal ? 'border-l' : 'border-t'
+            }`}
+            style={
+              horizontal
+                ? { left: P(r.start), width: 0, top: 0, bottom: 0 }
+                : { top: P(r.start), height: 0, left: 0, right: 0 }
+            }
+          />
+        ))}
       {days.slice(1).map((d) => (
         <div
           key={`d${d.at}`}
@@ -1337,7 +1666,7 @@ export default function ScheduleChart({
 
   const chart = horizontal ? (
     <div className="relative" style={{ width: length, minWidth: '100%' }}>
-      <div className="sticky top-0 z-10 border-b border-neutral-200 bg-white" style={{ height: H.axis }}>
+      <div className="sticky top-0 z-10 border-b border-neutral-200 bg-white" style={{ height: axisH }}>
         {scale}
       </div>
       <div className="relative">
@@ -1370,7 +1699,7 @@ export default function ScheduleChart({
     <div className="relative" style={{ width: 'max-content', minWidth: '100%' }}>
       {named && (
         <div className="sticky top-0 z-20 flex border-b border-neutral-200 bg-white" style={{ height: V.head }}>
-          <div className="sticky left-0 z-10 shrink-0 bg-white" style={{ width: V.axis }} />
+          <div className="sticky left-0 z-10 shrink-0 bg-white" style={{ width: axisW }} />
           {shown.map((l, k) => (
             <div
               key={l.key}
@@ -1384,7 +1713,7 @@ export default function ScheduleChart({
         </div>
       )}
       <div className="flex">
-        <div className="sticky left-0 z-10 shrink-0 bg-white" style={{ width: V.axis, height: length }}>
+        <div className="sticky left-0 z-10 shrink-0 bg-white" style={{ width: axisW, height: length }}>
           {scale}
         </div>
         <div className="relative flex flex-1" style={{ height: length }}>

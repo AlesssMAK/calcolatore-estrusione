@@ -82,7 +82,27 @@
     "noneShown": "Ningún cálculo en el gráfico: toca uno arriba.",
     "openCalc": "Abrir en la calculadora",
     "lines_one": "{{count}} cálculo en producción",
-    "lines_other": "{{count}} cálculos en producción"
+    "lines_other": "{{count}} cálculos en producción",
+    "period": {
+      "label": "Periodo",
+      "shift": "Turno",
+      "shifts2": "2 Turnos",
+      "day": "Día",
+      "week": "Semana",
+      "all": "Todo",
+      "today": "Hoy",
+      "yesterday": "Ayer",
+      "tomorrow": "Mañana",
+      "thisWeek": "Esta semana",
+      "lastWeek": "Semana pasada",
+      "nextWeek": "Próxima semana",
+      "prev": "Periodo anterior",
+      "next": "Periodo siguiente",
+      "back": "Ahora",
+      "nothing": "Nada en producción",
+      "orders_one": "{{count}} pedido",
+      "orders_other": "{{count}} pedidos"
+    }
   },
   "settings": {
     "title": "Ajustes Globales",
