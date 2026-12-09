@@ -8,7 +8,10 @@ import { BoxIcon, CloseIcon, HashIcon, SearchIcon } from './ActionIcons';
 import { useCatalog } from '../contexts/CatalogContext';
 import { deriveLabel } from '../lib/calcHistory';
 import { loadCompanyCalcs, type CompanyCalc } from '../lib/sharedCalc';
-import { isFinished } from '../utils/companyReport';
+import { isFinished, payloadSnapshot } from '../utils/companyReport';
+import { formatDayParts, formatDuration } from '../utils/format';
+import { orderPlan, type OrderPlan, type PlanState } from '../utils/orderPlan';
+import type { ScheduleResult, ScheduleSnapshot, ScheduledOrder } from '../types';
 import {
   buildQuery,
   matchCalc,
@@ -23,9 +26,19 @@ import {
 
 /** The most of each kind listed (the rest: type more). */
 const MAX = 20;
+/** The most of a calc's orders found, each in full, on its card. */
+const SHOWN = 3;
 
 type Order = SearchableOrder & { id: string };
-type Current = { label: string; orders: Order[]; completed: Order[] };
+/** Where an order's plan is read: its calc's result and the orders it made
+ *  before, the moment (what's made by then), the hours it was computed on. */
+export type PlanSource = {
+  result: ScheduleResult;
+  completed: ScheduledOrder[];
+  at: Date;
+  snapshot?: ScheduleSnapshot;
+};
+type Current = { label: string; orders: Order[]; completed: Order[]; plan?: PlanSource };
 const NO_CALC: Current = { label: '', orders: [], completed: [] };
 
 interface Props {
@@ -55,18 +68,6 @@ function marksFor(mode: SearchMode, words: string[]): Marks {
     sizes: mode === 'all' ? words : none,
     calc: mode === 'all' ? words : none,
   };
-}
-
-/** "Ord. 2016 · Onda · 200 × 2500, 50 × 2000" — less `skip` (what the
- *  card's title shows already). */
-function orderParts(o: SearchableOrder, m: Marks, skip?: 'number' | 'product'): Part[] {
-  return [
-    skip === 'number' ? '' : (o.orderNumber?.trim() ?? ''),
-    skip === 'product' ? '' : (o.productName?.trim() ?? ''),
-    sizesText(o),
-  ].flatMap((text, i) =>
-    text ? [{ text, words: [m.number, m.product, m.sizes][i] }] : []
-  );
 }
 
 /** An order's title: its number, or its product when it has none. */
@@ -122,55 +123,185 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({
-  prefix = '',
-  title,
-  badge,
-  lines,
-  onClick,
-}: {
-  /** Before the title, never marked ("#3 "). */
-  prefix?: string;
-  title: Part;
-  badge?: string;
-  lines: Part[][];
-  onClick: () => void;
-}) {
+function Row({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <li>
       <button
         type="button"
         onClick={onClick}
-        className="w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-left shadow-sm transition hover:border-brand-400 focus-visible:border-brand-600 focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:outline-none"
+        className="block w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-left shadow-sm transition hover:border-brand-400 focus-visible:border-brand-600 focus-visible:ring-2 focus-visible:ring-brand-200 focus-visible:outline-none"
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="flex min-w-0 flex-1">
-            <MarqueeText
-              text={prefix + title.text}
-              className="text-sm font-semibold text-ink"
-            >
-              {prefix}
-              <Marked {...title} />
-            </MarqueeText>
-          </span>
-          {badge && (
-            <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-soft">
-              {badge}
-            </span>
-          )}
-        </span>
-        {lines.map((parts, i) => (
-          <span key={i} className="mt-0.5 block text-xs break-words text-ink-soft">
-            {parts.map((p, j) => (
-              <Fragment key={j}>
-                {j > 0 && ' · '}
-                <Marked {...p} />
-              </Fragment>
-            ))}
-          </span>
-        ))}
+        {children}
       </button>
     </li>
+  );
+}
+
+/** A title in a line (scrolling when it's longer), a tag by it. */
+function Head({ prefix = '', title, tag }: { prefix?: string; title: Part; tag?: ReactNode }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 flex-1">
+        <MarqueeText text={prefix + title.text} className="text-sm font-semibold text-ink">
+          {prefix}
+          <Marked {...title} />
+        </MarqueeText>
+      </span>
+      {tag}
+    </span>
+  );
+}
+
+const TAG = 'shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap';
+const STATE_TAG: Record<PlanState, string> = {
+  done: 'bg-green-50 text-success',
+  running: 'bg-brand-50 text-brand-700',
+  next: 'bg-neutral-100 text-ink-soft',
+};
+
+/** A field said with its name: «Inizio lun 07.12 06:00». */
+function Field({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-ink-soft">{name}</dt>
+      <dd className="min-w-0 font-medium break-words text-ink tabular-nums">{children}</dd>
+    </>
+  );
+}
+
+/**
+ * An order found, each thing said what it is: its number, product; as its
+ * calc's plan has it — when it starts, ends, how long it's made for, how much
+ * of it is made by now (on the line) — and the same of each of its sizes.
+ * No plan (not computed since it was added): its sizes only.
+ */
+function OrderInfo({
+  o,
+  marks,
+  plan,
+  unit,
+  prefix,
+  done,
+}: {
+  o: SearchableOrder;
+  marks: Marks;
+  plan: OrderPlan | null;
+  /** «lastre» / «profili». */
+  unit: string;
+  /** Before its title, never marked ("#3 "). */
+  prefix?: string;
+  /** Made already (no plan said). */
+  done?: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.resolvedLanguage ?? 'it';
+  const units = { day: t('units.day'), hour: t('units.hour'), minute: t('units.minute') };
+  const when = (d: Date | null) => {
+    if (!d) return t('search.begun');
+    const p = formatDayParts(d, lang, true);
+    return `${p.day} ${p.date} ${p.time}`;
+  };
+  const num = (n: number) => n.toLocaleString(lang);
+  const amount = (made: number, total: number | undefined, meters: boolean) =>
+    `${num(made)}${total != null ? ` / ${num(total)}` : ''} ${meters ? 'm' : unit}`;
+
+  const { part, skip } = orderTitle(o, marks);
+  const number = o.orderNumber?.trim();
+  const product = o.productName?.trim();
+  const state = plan?.state ?? (done ? 'done' : undefined);
+  const sizes = sizesText(o);
+  return (
+    <>
+      <Head
+        // («Ordine 2016»: the field's name not marked)
+        prefix={`${prefix ?? ''}${skip === 'number' ? `${t('search.order')} ` : ''}`}
+        title={part}
+        tag={
+          state && (
+            <span className={`${TAG} ${STATE_TAG[state]}`}>
+              {state === 'done' ? '✓ ' : state === 'running' ? '● ' : ''}
+              {t(`search.state.${state}`)}
+            </span>
+          )
+        }
+      />
+      <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+        {skip !== 'number' && number && (
+          <Field name={t('search.order')}>
+            <Marked text={number} words={marks.number} />
+          </Field>
+        )}
+        {skip !== 'product' && product && (
+          <Field name={t('search.product')}>
+            <Marked text={product} words={marks.product} />
+          </Field>
+        )}
+        {plan ? (
+          <>
+            <Field name={t('search.start')}>{when(plan.start)}</Field>
+            <Field name={t('search.end')}>{when(plan.end)}</Field>
+            <Field name={t('search.time')}>{formatDuration(plan.minutes, units)}</Field>
+            {plan.state === 'running' && (
+              <Field name={t('search.made')}>
+                <span className="text-brand-700">
+                  {amount(plan.produced, plan.total, plan.unit === 'meters')}
+                </span>
+              </Field>
+            )}
+          </>
+        ) : (
+          sizes && (
+            <Field name={t('search.sizes')}>
+              <Marked text={sizes} words={marks.sizes} />
+            </Field>
+          )
+        )}
+      </dl>
+      {plan && plan.sizes.length > 0 && (
+        <div className="mt-1.5 border-t border-neutral-100 pt-1">
+          <p className="text-[11px] font-medium tracking-wide text-ink-soft uppercase">
+            {t('search.sizes')}
+          </p>
+          <ul className="mt-0.5 space-y-1">
+            {plan.sizes.map((s) => (
+              <li key={s.idx} className="text-xs">
+                <span className="flex flex-wrap items-center gap-x-2">
+                  <span className="font-semibold text-ink tabular-nums">
+                    <Marked text={`${s.sheets} × ${s.length}`} words={marks.sizes} />
+                  </span>
+                  {s.state !== 'next' && (
+                    <span className={`${TAG} py-0 ${STATE_TAG[s.state]}`}>
+                      {s.state === 'done' ? '✓ ' : '● '}
+                      {t(`search.sizeState.${s.state}`)}
+                    </span>
+                  )}
+                </span>
+                {(s.end || s.state === 'running') && (
+                  <span className="block text-[11px] leading-4 text-ink-soft tabular-nums">
+                    {[
+                      [t('search.start'), when(s.start)],
+                      ...(s.end ? [[t('search.end'), when(s.end)]] : []),
+                      ...(s.minutes > 0 ? [[t('search.time'), formatDuration(s.minutes, units)]] : []),
+                      ...(s.state === 'running'
+                        ? [[t('search.made'), amount(s.produced, s.sheets, false)]]
+                        : []),
+                    ].map(([name, value], j) => (
+                      <Fragment key={j}>
+                        {j > 0 && ' · '}
+                        {/* (a field's name and its value in one piece) */}
+                        <span className="whitespace-nowrap">
+                          {name} <span className="font-medium text-ink">{value}</span>
+                        </span>
+                      </Fragment>
+                    ))}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -221,6 +352,10 @@ export default function SearchDialog({
 }: Props) {
   const { t } = useTranslation();
   const { products } = useCatalog();
+  const unitOf = (src?: PlanSource) =>
+    t(src?.result.mode === 'profiles' ? 'report.unitProfiles' : 'report.unitSheets');
+  const planOf = (src: PlanSource | undefined, id: string | undefined) =>
+    src && id ? orderPlan(src.result, src.completed, id, src.at, src.snapshot) : null;
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<SearchMode>('all');
   // Each tap on the product button: its whole list, in the field.
@@ -390,30 +525,28 @@ export default function SearchDialog({
             <>
               {found.inForm.length + found.completed.length > 0 && (
                 <Section title={t('search.current')}>
-                  {found.inForm.map(o => {
-                    const { part, skip } = orderTitle(o, marks);
-                    return (
-                      <Row
-                        key={o.id}
+                  {found.inForm.map(o => (
+                    <Row key={o.id} onClick={() => onOpenOrder?.(o.id, false)}>
+                      <OrderInfo
+                        o={o}
+                        marks={marks}
+                        plan={planOf(current.plan, o.id)}
+                        unit={unitOf(current.plan)}
                         prefix={`#${current.orders.indexOf(o) + 1} `}
-                        title={part}
-                        lines={[orderParts(o, marks, skip)]}
-                        onClick={() => onOpenOrder?.(o.id, false)}
                       />
-                    );
-                  })}
-                  {found.completed.map(o => {
-                    const { part, skip } = orderTitle(o, marks);
-                    return (
-                      <Row
-                        key={o.id}
-                        title={part}
-                        badge={t('search.done')}
-                        lines={[orderParts(o, marks, skip)]}
-                        onClick={() => onOpenOrder?.(o.id, true)}
+                    </Row>
+                  ))}
+                  {found.completed.map(o => (
+                    <Row key={o.id} onClick={() => onOpenOrder?.(o.id, true)}>
+                      <OrderInfo
+                        o={o}
+                        marks={marks}
+                        plan={planOf(current.plan, o.id)}
+                        unit={unitOf(current.plan)}
+                        done
                       />
-                    );
-                  })}
+                    </Row>
+                  ))}
                 </Section>
               )}
               {companyCode &&
@@ -424,28 +557,43 @@ export default function SearchDialog({
                         {t('search.loading')}
                       </li>
                     ) : (
-                      found.inCompany.map(({ calc, orders, form }) => (
-                        <Row
-                          key={calc.id}
-                          title={{
-                            text:
-                              calc.payload.label ??
-                              deriveLabel(calc.payload.result),
-                            words: marks.calc,
-                          }}
-                          badge={
-                            isFinished(calc.payload, now)
-                              ? t('search.done')
-                              : undefined
-                          }
-                          lines={orders
-                            .slice(0, 3)
-                            .map(o => orderParts(o, marks))}
-                          onClick={() =>
-                            onOpenCompany(calc, foundIds(orders, form))
-                          }
-                        />
-                      ))
+                      found.inCompany.map(({ calc, orders, form }) => {
+                        const p = calc.payload;
+                        // (a suspended one: its plan stands where it stopped)
+                        const src: PlanSource = {
+                          result: p.result,
+                          completed: p.completedRows ?? [],
+                          at: p.values?.settings.frozen ? p.result.startAt : now,
+                          snapshot: payloadSnapshot(p),
+                        };
+                        return (
+                          <Row
+                            key={calc.id}
+                            onClick={() => onOpenCompany(calc, foundIds(orders, form))}
+                          >
+                            <Head
+                              title={{ text: p.label ?? deriveLabel(p.result), words: marks.calc }}
+                              tag={
+                                isFinished(p, now) && (
+                                  <span className={`${TAG} ${STATE_TAG.done}`}>
+                                    {t('search.done')}
+                                  </span>
+                                )
+                              }
+                            />
+                            {orders.slice(0, SHOWN).map((o, i) => (
+                              <div key={o.id ?? i} className="mt-2 rounded-md border border-neutral-200 bg-neutral-50/60 px-2.5 py-1.5">
+                                <OrderInfo o={o} marks={marks} plan={planOf(src, o.id)} unit={unitOf(src)} />
+                              </div>
+                            ))}
+                            {orders.length > SHOWN && (
+                              <span className="mt-1 block text-xs text-ink-soft">
+                                {t('search.more', { count: orders.length - SHOWN })}
+                              </span>
+                            )}
+                          </Row>
+                        );
+                      })
                     )}
                   </Section>
                 )}

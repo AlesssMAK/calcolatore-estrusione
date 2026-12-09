@@ -29,7 +29,26 @@
     "none": "Nessun risultato.",
     "done": "Completato",
     "loading": "Caricamento…",
-    "close": "Chiudi"
+    "close": "Chiudi",
+    "order": "Ordine",
+    "product": "Prodotto",
+    "start": "Inizio",
+    "end": "Fine",
+    "time": "Tempo di produzione",
+    "made": "Già prodotto",
+    "sizes": "Misure",
+    "begun": "già iniziato",
+    "more_one": "+ altro {{count}} ordine",
+    "more_other": "+ altri {{count}} ordini",
+    "state": {
+      "done": "Completato",
+      "running": "In produzione",
+      "next": "Da iniziare"
+    },
+    "sizeState": {
+      "done": "Completata",
+      "running": "In corso"
+    }
   },
   "chart": {
     "open": "Grafico",
