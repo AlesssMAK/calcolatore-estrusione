@@ -487,7 +487,10 @@ function ResultsPanel({
               const stopAfter = stopsAfter.get(sIdx);
               return (
                 <Fragment key={sIdx}>
-                <li className="rounded-md border border-neutral-200 bg-white p-2 text-xs">
+                <li
+                  data-result-size={`${row.order.id}:${sIdx}`}
+                  className="rounded-md border border-neutral-200 bg-white p-2 text-xs"
+                >
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5">
                       <span className="font-semibold text-brand-700">

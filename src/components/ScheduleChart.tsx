@@ -50,8 +50,8 @@ const PAD = 14;
 
 // Down the page: the scale's column; in a lane a block's name (in its frame,
 // beside its orders), the gaps; a lane's least width (several calcs) and its
-// most (narrow: an order's words beside its sizes', all across, running when
-// they don't fit); the row of their names over them.
+// most (narrow: an order's words beside its sizes', written down, running
+// when they don't fit); the row of their names over them.
 const V = { axis: 60, block: 18, gap: 10, lane: 144, wide: 170, head: 30 };
 // Across: the scale's row; in a lane a block's name (in its frame, over its
 // orders), the gaps, the orders (as low as their words let them: three lines
@@ -68,6 +68,9 @@ const SHIFT_BAND = 13;
 const FIG_GAP = { h: 4, v: 10 };
 /** A size's white box in from its order's edge (px). */
 const INSET = 2;
+/** Down the page, words written down along the time (read from below, as
+ *  the days' and the blocks' names). */
+const DOWN: CSSProperties = { writingMode: 'vertical-rl', transform: 'rotate(180deg)' };
 
 /** How long a stretch with nothing made is drawn at most (px) — a shift
  *  or two shown: as long as it is (no squeezing in so little time). */
@@ -919,14 +922,15 @@ export default function ScheduleChart({
 
   /** How a lane's orders are drawn: across, their words over their sizes
    *  (`head` px of the figure); down the page, beside them (`side` px: half
-   *  of it) — across, as everywhere. */
+   *  of its `width`), written down. */
   const lookOf = (m: ChartModel) => {
     const x = crossOf(m);
     if (horizontal) {
       // (a line more: what's made of the one on the line)
-      return { x, head: 50, side: 0 };
+      return { x, head: 50, side: 0, width: 0 };
     }
-    return { x, head: 0, side: Math.round((laneW - x.mainAt - V.gap) / 2) };
+    const width = laneW - x.mainAt - V.gap;
+    return { x, head: 0, side: Math.round(width / 2), width };
   };
   type Look = ReturnType<typeof lookOf>;
 
@@ -1034,7 +1038,7 @@ export default function ScheduleChart({
 
     const badge = (
       <span
-        className={`shrink-0 rounded px-1 text-[10px] leading-4 font-bold ${
+        className={`shrink-0 rounded text-[10px] leading-4 font-bold ${horizontal ? 'px-1' : 'py-1'} ${
           found ? 'bg-amber-300 text-ink' : 'bg-white text-brand-700'
         }`}
       >
@@ -1124,8 +1128,9 @@ export default function ScheduleChart({
       ) => {
         const c0 = Math.max(a + 1.5, INSET);
         const c1 = Math.max(Math.min(b - 1.5, len - INSET), c0 + 1);
-        const tall = horizontal ? H.main - look.head - INSET : c1 - c0;
-        const lines = horizontal && c1 - c0 < 18 ? [] : words(Math.floor((tall - 3) / 13));
+        // (lines one beside another down the page: as many as its width lets)
+        const tall = horizontal ? H.main - look.head - INSET : look.width - look.side - INSET - 8;
+        const lines = c1 - c0 < 18 ? [] : words(Math.floor((tall - 3) / 13));
         return (
           <div
             key={key}
@@ -1145,21 +1150,23 @@ export default function ScheduleChart({
             {lines.length > 0 && (
               // In its middle — moving along a long one to stay in view.
               <div
-                className={`sticky max-w-full ${horizontal ? 'w-max' : 'w-full'}`}
+                className="sticky w-max max-w-full"
                 style={horizontal ? { left: 0, right: 0 } : { top: top0 + 2, bottom: 2 }}
               >
-                {lines.map((w, j) => (
-                  <div
-                    key={j}
-                    className={`leading-[13px] ${
-                      j === 0
-                        ? 'text-[11px] font-semibold text-ink'
-                        : 'text-[10px] text-ink-soft tabular-nums sm:text-[11px]'
-                    }`}
-                  >
-                    <MarqueeText center text={w} />
-                  </div>
-                ))}
+                <div style={horizontal ? undefined : { ...DOWN, maxHeight: c1 - c0 - 6 }}>
+                  {lines.map((w, j) => (
+                    <div
+                      key={j}
+                      className={`leading-[13px] ${
+                        j === 0
+                          ? 'text-[11px] font-semibold text-ink'
+                          : 'text-[10px] text-ink-soft tabular-nums sm:text-[11px]'
+                      }`}
+                    >
+                      <MarqueeText center vertical={!horizontal} text={w} />
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -1194,56 +1201,59 @@ export default function ScheduleChart({
           </div>
         );
       } else {
-        // Beside its sizes, a line under another (all across, in the middle;
-        // what doesn't fit runs) — as many as it has room for.
+        // Beside its sizes, written down along it (read from below) in the
+        // middle, a line beside another — as many as its width lets; what's
+        // longer than it runs.
+        const down = (text: string, cls = 'text-[11px] leading-[14px] text-white/90 tabular-nums') => (
+          <div className={cls}>
+            <MarqueeText center vertical text={text} />
+          </div>
+        );
         const rows: [number, ReactNode][] = [
-          [16, <div className="flex justify-center leading-4">{badge}</div>],
           [
             16,
-            <div className="text-[13px] leading-4 font-bold">
-              <MarqueeText center text={p.orderNumber || p.product || ''}>
-                {p.orderNumber ? number : p.product}
-              </MarqueeText>
+            // (the number and the badge in a line: the flex runs down)
+            <div className="flex items-center justify-center gap-1 leading-4">
+              {badge}
+              <div className="min-h-0 text-[12px] font-bold sm:text-[13px]">
+                <MarqueeText center vertical text={p.orderNumber || p.product || ''}>
+                  {p.orderNumber ? number : p.product}
+                </MarqueeText>
+              </div>
             </div>,
           ],
           ...((before
             ? [
-                [14, line(restarts)],
-                [14, line(until)],
+                [14, down(restarts)],
+                [14, down(until)],
               ]
             : [
                 ...(p.orderNumber && p.product
-                  ? [
-                      [
-                        14,
-                        <div className="text-[11px] leading-[14px] font-medium">
-                          <MarqueeText center text={p.product} />
-                        </div>,
-                      ],
-                    ]
+                  ? [[14, down(p.product, 'text-[11px] leading-[14px] font-medium')]]
                   : []),
-                [14, line(startsAt)],
-                [14, line(endsAt)],
-                [14, line(work)],
-                ...(made ? [[14, line(made, true)]] : []),
+                [14, down(range)],
+                [14, down(work)],
+                ...(made ? [[14, down(made, 'text-[11px] leading-[14px] font-semibold tabular-nums')]] : []),
               ]) as [number, ReactNode][]),
         ];
-        let room = len - 6;
+        let room = look.side - 6;
         const fit: ReactNode[] = [];
         for (const [h, el] of rows) {
           if (h > room) break;
           room -= h;
           fit.push(el);
         }
-        words = fit.length > 0 && (
+        words = len >= 24 && fit.length > 0 && (
           <div
-            className="absolute top-0 bottom-0 left-0 flex flex-col justify-center"
+            className="absolute top-0 bottom-0 left-0 flex flex-col items-center justify-center"
             style={{ width: look.side }}
           >
-            <div className="sticky px-1 py-0.5 text-white" style={{ top: top0, bottom: 0 }}>
-              {fit.map((el, j) => (
-                <Fragment key={j}>{el}</Fragment>
-              ))}
+            <div className="sticky text-white" style={{ top: top0 + 3, bottom: 3 }}>
+              <div style={{ ...DOWN, maxHeight: len - 8 }}>
+                {fit.map((el, j) => (
+                  <Fragment key={j}>{el}</Fragment>
+                ))}
+              </div>
             </div>
           </div>
         );

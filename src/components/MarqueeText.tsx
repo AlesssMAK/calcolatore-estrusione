@@ -13,12 +13,15 @@ function MarqueeText({
   text,
   className,
   center,
+  vertical,
   children,
 }: {
   text: string;
   className?: string;
   /** In the middle of its room while it fits (running: from its start). */
   center?: boolean;
+  /** Written down (in a `writing-mode: vertical-*` box): it runs down. */
+  vertical?: boolean;
   /** Shown instead of the bare `text` (the same text, parts of it marked). */
   children?: ReactNode;
 }) {
@@ -31,14 +34,17 @@ function MarqueeText({
     const inner = innerRef.current;
     if (!outer || !inner) return;
     const measure = () => {
-      const over = inner.scrollWidth - outer.clientWidth;
+      // (the layout's sizes: a turned box's too)
+      const over = vertical
+        ? inner.offsetHeight - outer.clientHeight
+        : inner.scrollWidth - outer.clientWidth;
       setShift(over > 4 ? over : 0);
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(outer);
     return () => ro.disconnect();
-  }, [text]);
+  }, [text, vertical]);
   const dur = Math.max(3, Math.round(shift / 25)); // slow: ~25px/s
   return (
     <span
@@ -51,7 +57,7 @@ function MarqueeText({
         ref={innerRef}
         className={`inline-block whitespace-nowrap${
           className ? ` ${className}` : ''
-        }${shift > 0 ? ' marquee-anim' : ''}`}
+        }${shift > 0 ? (vertical ? ' marquee-anim-y' : ' marquee-anim') : ''}`}
         style={
           shift > 0
             ? ({

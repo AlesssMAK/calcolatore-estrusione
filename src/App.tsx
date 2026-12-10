@@ -29,7 +29,7 @@ import CompanyReportModal from './components/CompanyReportModal';
 import CompareModal from './components/CompareModal';
 import type { CalcDiff, CalcVersion } from './utils/calcDiff';
 import { settleDiffs, type DiffSide } from './utils/calcMerge';
-import { revealJump } from './utils/tapToJump';
+import { flashJump, revealJump } from './utils/tapToJump';
 import { activeStep, resultNow } from './utils/formTiming';
 import { restamp, startMovedLater, unstart, type Restamped } from './utils/restamp';
 import { completedTotals } from './utils/completedTotals';
@@ -1046,15 +1046,42 @@ function CalculatorApp() {
     setFormKey((k) => k + 1);
   };
 
-  // From the modal to the active order's result (the results page at it).
+  // From the modal to the active order's result: its card at the top, the
+  // size in production lit up a moment (its own card: the sizes' white cards
+  // cover the order's) — a one-size order's card itself.
   const goToActiveResult = () => {
     if (!activeModal) return;
-    const id = result?.rows?.[activeModal.orderIdx]?.order?.id;
+    const { orderIdx, sizeIdx } = activeModal;
+    const row = result?.rows?.[orderIdx];
+    const id = row?.order?.id;
+    const multi = (row?.sizeDetails?.length ?? 0) > 1;
     keepModalRef.current = false;
     setActiveModal(null);
-    const jump = id ? openResultFor?.(id) : undefined;
-    if (jump) jump();
-    else openResults();
+    // (a frame later: the modal closes first)
+    window.requestAnimationFrame(() => {
+      const card = id
+        ? document.querySelector<HTMLElement>(`[data-result-card="${CSS.escape(id)}"]`)
+        : null;
+      if (!card || card.getClientRects().length === 0) {
+        openResults();
+        return;
+      }
+      card.scrollIntoView({ block: 'start' });
+      const size = multi
+        ? card.querySelector<HTMLElement>(
+            `[data-result-size="${CSS.escape(`${id}:${sizeIdx}`)}"]`,
+          )
+        : null;
+      if (!size) {
+        flashJump(card);
+        return;
+      }
+      // (a long order: its size brought on screen)
+      if (size.getBoundingClientRect().bottom > window.innerHeight) {
+        size.scrollIntoView({ block: 'center' });
+      }
+      flashJump(size);
+    });
   };
 
   // From the modal to the calc's «Grafico».
