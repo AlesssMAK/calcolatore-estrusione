@@ -129,6 +129,9 @@ import {
 } from './formStyles';
 import BareButton from './BareButton';
 import PauseCard from './PauseCard';
+import PalletModal, { type PalletSetupValue } from './PalletModal';
+import { useLongPress } from '../hooks/useLongPress';
+import { evenPlan, palletPlan, planLabel } from '../utils/palletPlan';
 import {
   ProductChangeModal,
   ProductChangeStrip,
@@ -3146,28 +3149,42 @@ function RateButton({
   title,
   icon,
   onOpen,
+  onHold,
   small,
 }: {
   title: string;
   icon: ReactNode;
   onOpen: () => void;
+  /** A hold on it (lastre per bancale: how its pallets are made up). */
+  onHold?: () => void;
   small?: boolean;
 }) {
   // A tracked calc: just the icon.
   const textMode = useContext(TextModeContext);
+  const { t } = useTranslation();
+  const press = useLongPress(() => onHold?.(), 500);
+  const hold = onHold ? press.handlers : undefined;
+  const label = onHold ? `${title} — ${t('orders.advanced.palletsHold')}` : title;
+  // The click that ends a hold opens nothing more.
+  const open = () => {
+    if (!press.wasLongPress()) onOpen();
+  };
   if (textMode) {
     return (
-      <BareButton title={title} onClick={onOpen} iconCls={`${bareNeutral} ${bareEmoji}`}>
-        {icon}
-      </BareButton>
+      <span className="contents" {...hold}>
+        <BareButton title={label} onClick={open} iconCls={`${bareNeutral} ${bareEmoji}`}>
+          {icon}
+        </BareButton>
+      </span>
     );
   }
   return (
     <button
       type="button"
-      onClick={onOpen}
-      title={title}
-      aria-label={title}
+      onClick={open}
+      {...hold}
+      title={label}
+      aria-label={label}
       className={`${
         small
           ? 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md border shadow-sm transition'
@@ -3445,6 +3462,8 @@ interface AdvRate {
   /** What the folded rate's button shows. */
   icon: ReactNode;
   onOpen: (rowIdx: number) => void;
+  /** A hold on the folded rate's button. */
+  onHold?: () => void;
   render: (arrayPos: number, rowIdx: number) => ReactNode;
 }
 
@@ -3582,6 +3601,7 @@ function AdvBlockLayout({
                     title={rate.title}
                     icon={rate.icon}
                     onOpen={() => rate.onOpen(rowIdx)}
+                    onHold={rate.onHold}
                   />
                 ))}
               {total && (arrayPos === null ? off : renderTotal(arrayPos))}
@@ -3611,6 +3631,7 @@ function AdvBlockLayout({
                   title={rate.title}
                   icon={rate.icon}
                   onOpen={() => rate.onOpen(0)}
+                  onHold={rate.onHold}
                 />
               )}
               {actions}
@@ -3634,6 +3655,7 @@ function AdvBlockLayout({
                   title={rate.title}
                   icon={rate.icon}
                   onOpen={() => rate.onOpen(rowIdx)}
+                  onHold={rate.onHold}
                 />
               )}
             </div>
@@ -3705,12 +3727,13 @@ function SizeAdvancedBlockListi({
   actions?: ReactNode;
 }) {
   'use no memo';
-  const { register, control, getValues } = useFormContext<FormValues>();
+  const { register, control, getValues, setValue } = useFormContext<FormValues>();
   const isPhone = useMediaQuery('(max-width: 639px)');
   const sheets = useFieldArray({
     control,
     name: `orders.${orderIdx}.producedSheets`,
   });
+  const watchedSizes = useWatch({ control, name: `orders.${orderIdx}.sizes` });
   const rates = useFieldArray({
     control,
     name: `orders.${orderIdx}.sheetsPerPallet`,
@@ -3775,6 +3798,41 @@ function SizeAdvancedBlockListi({
     !ownRate && inheritedRate
       ? `${rateLabel} (${t('orders.optionalInherit')}: ${inheritedRate})`
       : rateLabel;
+
+  // Its pallets (a hold on 📦, a tap on their line): «Lastre per Fila», the
+  // order's composition — and what comes of them.
+  const [palletsOpen, setPalletsOpen] = useState(false);
+  const rateOf = (i: number) =>
+    (watchedRates ?? []).find(
+      (e, p) => (e?.sizeIndex ?? p) === i && (e?.value ?? 0) > 0,
+    )?.value;
+  let prevRate: number | undefined;
+  let prevPerRow = 1;
+  for (let i = 0; i < sizeIdx; i++) {
+    prevRate = rateOf(i) ?? prevRate;
+    prevPerRow = watchedSizes?.[i]?.sheetsPerRow ?? prevPerRow;
+  }
+  const size = watchedSizes?.[sizeIdx];
+  const perRow = size?.sheetsPerRow ?? prevPerRow;
+  const plan = palletPlan(size?.sheets, inheritedRate, perRow, size?.palletRows);
+  const applyPallets = (v: PalletSetupValue) => {
+    const opts = { shouldDirty: true };
+    // Its own rate on its first entry (cleared: on all of them).
+    positions.forEach((p, k) => {
+      if (k === 0 || v.rate === undefined) {
+        setValue(`orders.${orderIdx}.sheetsPerPallet.${p}.value`, k === 0 ? v.rate : undefined, opts);
+      }
+    });
+    setValue(
+      `orders.${orderIdx}.sizes.${sizeIdx}.sheetsPerRow`,
+      size?.sheetsPerRow !== undefined || v.sheetsPerRow !== prevPerRow
+        ? v.sheetsPerRow
+        : undefined,
+      opts,
+    );
+    setValue(`orders.${orderIdx}.sizes.${sizeIdx}.palletRows`, v.palletRows, opts);
+    setPalletsOpen(false);
+  };
   // Left empty → folded again.
   const foldRate = () => {
     if (!hasOwnRate(getValues(`orders.${orderIdx}.sheetsPerPallet`))) {
@@ -3802,6 +3860,7 @@ function SizeAdvancedBlockListi({
             setFocusRow(rowIdx);
             setRateOpened(true);
           },
+          onHold: () => setPalletsOpen(true),
           render: (p, rowIdx) => {
             const reg = register(
               `orders.${orderIdx}.sheetsPerPallet.${p}.value`,
@@ -3871,7 +3930,39 @@ function SizeAdvancedBlockListi({
         onAdd={appendAll}
         t={t}
       />
+      {plan && (
+        <button
+          type="button"
+          onClick={() => setPalletsOpen(true)}
+          title={t('orders.advanced.palletsOpen')}
+          className="mt-0.5 block max-w-full text-left text-[11px] text-ink-soft transition hover:text-brand-700 focus:outline-none focus-visible:text-brand-700"
+        >
+          {t('orders.advanced.pallets')}:{' '}
+          <span className="text-ink">
+            {evenPlan(plan) ? '' : `${plan.length} · `}
+            {planLabel(plan)}
+          </span>
+          {perRow > 1 &&
+            !size?.palletRows?.length &&
+            ` · ${t('orders.advanced.sheetsPerRow')}: ${perRow}`}
+        </button>
+      )}
       <SizeEndNote orderIdx={orderIdx} sizeIdx={sizeIdx} mode="sheets" t={t} />
+      {palletsOpen && (
+        <PalletModal
+          sizeNo={sizeIdx + 1}
+          sheets={size?.sheets}
+          value={{
+            rate: rateOf(sizeIdx),
+            sheetsPerRow: size?.sheetsPerRow,
+            palletRows: size?.palletRows,
+          }}
+          inheritedRate={prevRate}
+          inheritedPerRow={prevPerRow}
+          onApply={applyPallets}
+          onClose={() => setPalletsOpen(false)}
+        />
+      )}
     </div>
   );
 }

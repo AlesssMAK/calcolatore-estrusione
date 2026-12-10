@@ -24,6 +24,16 @@ const sizeSchema = z.object({
       defaultMin: z.number().nullable().optional(),
     })
     .optional(),
+  // Its pallets: sheets a row, the order's composition (see OrderSize).
+  sheetsPerRow: z.number().int().min(1).max(2).optional(),
+  palletRows: z
+    .array(
+      z.object({
+        pallets: z.number().int('integer').positive('positive').optional(),
+        sheets: z.number().int('integer').positive('positive').optional(),
+      }),
+    )
+    .optional(),
 });
 
 const producedEntrySchema = z.object({

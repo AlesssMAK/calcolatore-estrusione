@@ -1,3 +1,5 @@
+import type { PalletRow } from './utils/palletPlan';
+
 export type StartMode = 'now' | 'manual';
 export type GapMode = 'continuous' | 'withGaps';
 export type CalculatorMode = 'sheets' | 'profiles';
@@ -21,6 +23,13 @@ export interface OrderSize {
   gapAfterMin?: number;
   gapUntil?: string;
   gapReason?: PauseReasonSnapshot;
+  /** Sheets side by side in a row on its pallets (Calcolo Avanzato «Lastre
+   *  per Fila»): 2 → what's left over of full pallets goes on them in pairs.
+   *  None → the previous size's, else 1. */
+  sheetsPerRow?: number;
+  /** Its pallets as the order has them («3 × 52 + 3 × 50») — over «Lastre per
+   *  Bancale» (utils/palletPlan). */
+  palletRows?: PalletRow[];
 }
 
 /** One step of a custom production queue: a size of an order (by stable ids),
@@ -265,6 +274,9 @@ export interface ScheduledSizeDetail {
   //  - totalUnits:    total pallets/packages for this size (ceil sheets/rate)
   timePerUnitMin?: number;
   totalUnits?: number;
+  /** Pallets only: the sheets on each, as they come off the line
+   *  (utils/palletPlan) — `totalUnits` of them. */
+  unitSheets?: number[];
   start: Date;
   end: Date;
   /** The stop after this size (OrderSize.gapEnabled), as the order's pause:
@@ -315,6 +327,8 @@ export interface ScheduledOrder {
   // values inside `sizeDetails` instead.
   timePerUnitMin?: number;
   totalUnits?: number;
+  /** As ScheduledSizeDetail.unitSheets. */
+  unitSheets?: number[];
   sizeDetails?: ScheduledSizeDetail[];
   /** Production windows this order occupied. Length > 1 means a non-working
    *  gap (weekend / off-window) split it into parts. */

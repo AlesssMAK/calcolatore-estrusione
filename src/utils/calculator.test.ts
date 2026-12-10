@@ -1872,3 +1872,67 @@ describe('calculateSchedule — a stop between an order\'s sizes', () => {
     expect(r.rows[1]!.start.getTime()).toBe(at(3, 12, 30).getTime());
   });
 });
+
+describe('calculateSchedule — pallets not all alike (utils/palletPlan)', () => {
+  const start = new Date('2026-04-23T10:00:00Z');
+  const run = (orders: Order[]) =>
+    calculateSchedule(
+      { startMode: 'manual', startAt: start.toISOString(), gapMode: 'continuous', noLimits: true },
+      orders,
+      { now: start, mode: 'sheets' },
+    );
+
+  it('one size: the rest spread on full pallets, not a small last one', () => {
+    const row = run([
+      { id: 'a', speedMPerMin: 1, sizes: [{ sheets: 130, length: 1000 }], sheetsPerPallet: [{ value: 50 }] },
+    ]).rows[0]!;
+    expect(row.totalUnits).toBe(2);
+    expect(row.unitSheets).toEqual([65, 65]);
+    expect(row.timePerUnitMin).toBe(65); // 65 sheets × 1 m at 1 m/min
+  });
+
+  it('sizes: two a row in pairs, inherited by the next size; produced pallets as planned', () => {
+    const row = run([
+      {
+        id: 'a',
+        speedMPerMin: 1,
+        sizes: [
+          { sheets: 306, length: 1000, sheetsPerRow: 2 },
+          { sheets: 102, length: 1000 },
+        ],
+        sheetsPerPallet: [{ value: 50, sizeIndex: 0 }],
+        producedPallets: [{ value: 2, sizeIndex: 0 }],
+      },
+    ]).rows[0]!;
+    const [s0, s1] = row.sizeDetails!;
+    expect(s0!.unitSheets).toEqual([52, 52, 52, 50, 50, 50]);
+    expect(s0!.producedSheetsAtSize).toBe(104); // 52 + 52
+    expect(s0!.producedPalletsAtSize).toBe(2);
+    expect(s0!.remainingPalletsAtSize).toBe(4);
+    expect(s1!.unitSheets).toEqual([52, 50]); // rate 50 and 2 a row, inherited
+  });
+
+  it('the order\'s own composition over Lastre per Bancale', () => {
+    const row = run([
+      {
+        id: 'a',
+        speedMPerMin: 1,
+        sizes: [
+          {
+            sheets: 306,
+            length: 1000,
+            palletRows: [
+              { pallets: 3, sheets: 50 },
+              { pallets: 3, sheets: 52 },
+            ],
+          },
+        ],
+        sheetsPerPallet: [{ value: 40 }],
+        producedSheets: [{ value: 151 }],
+      },
+    ]).rows[0]!;
+    expect(row.unitSheets).toEqual([50, 50, 50, 52, 52, 52]);
+    expect(row.producedPallets).toBe(4); // the 151st sheet is on the 4th
+    expect(row.remainingPallets).toBe(2);
+  });
+});

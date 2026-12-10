@@ -59,6 +59,7 @@ export function toCompletedRow(
     segments: undefined,
     timePerUnitMin: undefined,
     totalUnits: undefined,
+    unitSheets: undefined,
   };
 }
 

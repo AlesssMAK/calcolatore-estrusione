@@ -30,6 +30,7 @@ import { sizeParts, splitParts, stopsBetweenSizes } from '../utils/splitParts';
 import { productionRanks, rankKey } from '../utils/productionRank';
 import PauseNowNote from './PauseNowNote';
 import UnitsTimeline from './UnitsTimeline';
+import { evenPlan, planLabel } from '../utils/palletPlan';
 import { CollapsibleSchema } from './piramide/PiramideSchemaView';
 import {
   formatDateTime,
@@ -569,6 +570,7 @@ function ResultsPanel({
                         end={sd.end}
                         timePerUnitMin={sd.timePerUnitMin}
                         totalUnits={sd.totalUnits}
+                        unitSheets={sd.unitSheets}
                         producedMinutes={
                           sd.productionMinutes - sd.remainingMinutes
                         }
@@ -636,6 +638,7 @@ function ResultsPanel({
               end={row.end}
               timePerUnitMin={row.timePerUnitMin}
               totalUnits={row.totalUnits}
+              unitSheets={row.unitSheets}
               producedMinutes={
                 row.productionMinutes - row.remainingMinutes
               }
@@ -930,7 +933,10 @@ function SizeProducedBlock({
               </dt>
               <dd className="font-medium text-ink">
                 {sd.producedPalletsAtSize}
-                {sd.sheetsPerPalletAtSize !== undefined && (
+                {sd.unitSheets ? (
+                  // (its pallets all told — they may not be all alike)
+                  <span className="text-ink-soft"> / {sd.unitSheets.length}</span>
+                ) : sd.sheetsPerPalletAtSize !== undefined && (
                   <span className="text-ink-soft">
                     {' '}
                     (× {sd.sheetsPerPalletAtSize})
@@ -1075,7 +1081,12 @@ function ProducedRemainingBlock({
               <dt className="text-ink-soft">
                 {t('orders.advanced.palletsProduced')}
               </dt>
-              <dd className="font-medium text-ink">{row.producedPallets}</dd>
+              <dd className="font-medium text-ink">
+                {row.producedPallets}
+                {row.unitSheets && (
+                  <span className="text-ink-soft"> / {row.unitSheets.length}</span>
+                )}
+              </dd>
               <dd className="text-right font-semibold text-brand-700">
                 {row.remainingPallets !== undefined
                   ? `↓ ${row.remainingPallets}`
@@ -1101,6 +1112,7 @@ function PerUnitBlock({
   end,
   timePerUnitMin,
   totalUnits,
+  unitSheets,
   producedMinutes,
   mode,
   windows,
@@ -1110,6 +1122,8 @@ function PerUnitBlock({
   end: Date;
   timePerUnitMin: number;
   totalUnits: number;
+  /** Pallets: the sheets on each (see UnitsTimeline). */
+  unitSheets?: number[];
   producedMinutes: number;
   mode: CalculatorMode;
   /** The order's productive windows (row.segments) — see UnitsTimeline. */
@@ -1125,12 +1139,26 @@ function PerUnitBlock({
   return (
     // Neutral (not the brand-pink "in production" look of the produced block).
     <div className="mt-2 rounded-md border border-neutral-200 bg-neutral-50 p-2 text-xs">
-      <div className="flex items-center justify-between">
+      {unitSheets && (
+        // How they're made up: «6 × 51», «3 × 52 + 3 × 50».
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-ink-soft">{t('orders.advanced.pallets')}</span>
+          <span className="text-right font-semibold text-ink">
+            {evenPlan(unitSheets) ? '' : `${unitSheets.length} · `}
+            {planLabel(unitSheets)}
+          </span>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-2">
         <span className="text-ink-soft">
           {t(`results.${kind}.timePerOne`)}
         </span>
         <span className="font-semibold text-ink">
-          {formatDuration(timePerUnitMin, units)}
+          {perUnitTimes(timePerUnitMin, unitSheets)
+            .map(([s, m]) =>
+              s ? `${s}: ${formatDuration(m, units)}` : formatDuration(m, units),
+            )
+            .join(' · ')}
         </span>
       </div>
       <UnitsTimeline
@@ -1138,12 +1166,21 @@ function PerUnitBlock({
         end={end}
         timePerUnitMin={timePerUnitMin}
         totalUnits={totalUnits}
+        unitSheets={unitSheets}
         producedMinutes={producedMinutes}
         kind={kind}
         windows={windows}
       />
     </div>
   );
+}
+
+/** A pallet's time — pallets not all alike: for each size of them, the
+ *  biggest first ([52, 65 min], [50, 62 min]; one size: [0, its time]). */
+function perUnitTimes(first: number, unitSheets?: number[]): [number, number][] {
+  if (!unitSheets || !(unitSheets[0] > 0) || evenPlan(unitSheets)) return [[0, first]];
+  const sizes = [...new Set(unitSheets)].sort((a, b) => b - a);
+  return sizes.map((s) => [s, (first * s) / unitSheets[0]]);
 }
 
 export default ResultsPanel;
