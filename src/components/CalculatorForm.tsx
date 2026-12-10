@@ -77,6 +77,8 @@ interface Props {
     computedOn?: ScheduleSnapshot,
     /** The progress was brought up to now (`freshen`). */
     restamped?: boolean,
+    /** Completed orders back in the form (`freshen`: the start moved to later). */
+    undone?: ReadonlySet<string>,
   ) => void;
   onRequestReset: () => void;
   /** Called after a successful submit with the saved entry's id, so the parent
@@ -417,7 +419,8 @@ function CalculatorForm({
       noLimits: !!values.settings.noLimits,
       lineOnAt: values.settings.lineOnAt,
     };
-    onResult(outSchedule, outValues, keepCompleted, newlyCompleted, snapshot, !!fresh);
+    const undone = fresh?.undone;
+    onResult(outSchedule, outValues, keepCompleted, newlyCompleted, snapshot, !!fresh, undone);
     // Persist the computed result so the user can re-open it from the
     // "Salvati" dropdown without recalculating. Best-effort: storage errors
     // are swallowed inside `saveCalculation`. Not for a calc kept elsewhere
@@ -427,7 +430,7 @@ function CalculatorForm({
         // Persist the active queue + the accumulated completed rows (prior
         // ones kept only on "Ricalcola", plus any split off this submit).
         const combinedCompleted = [
-          ...(keepCompleted ? (completedRows ?? []) : []),
+          ...(keepCompleted ? (completedRows ?? []).filter((r) => !undone?.has(r.order.id)) : []),
           ...newlyCompleted,
         ];
         const saved = saveCalculation(

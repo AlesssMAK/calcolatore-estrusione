@@ -19,6 +19,9 @@ export interface Restamped {
   /** The orders now marked made that way, by id: their rows as the plan
    *  made them (the times they ran), for the completed list. */
   done: Map<string, ScheduledOrder>;
+  /** Orders back in the form, out of the completed list (by id): the time
+   *  had made them, the calc hadn't started (see unstart). */
+  undone?: Set<string>;
 }
 
 // A total-meters order: one flat run of batches (count × length).
@@ -93,6 +96,41 @@ const sameStart = (a: Settings, b: Settings) =>
   START.every((k) => (a[k] || undefined) === (b[k] || undefined));
 const sameHold = (a: Settings, b: Settings) =>
   JSON.stringify(a.hold ?? null) === JSON.stringify(b.hold ?? null);
+
+/** The start was moved by hand (in the form, since it was given) to a
+ *  moment after `now`: the calc waits for it. */
+export function startMovedLater(values: Settings, got: Settings, now: number): boolean {
+  const at = values.startMode === 'manual' && values.startAt ? new Date(values.startAt).getTime() : NaN;
+  return at > now && !sameStart(values, got);
+}
+
+/**
+ * A tracked calc whose start was moved to later by hand (startMovedLater)
+ * hasn't started: what the time since it was computed (`source`, as saved)
+ * made by itself is undone. What wasn't changed by hand takes the source's —
+ * each size's produced, a total-meters order's batches, the waiting for a
+ * pause's end — and the orders the time completed come back, first in the
+ * queue (`undone`). What was changed stays. Null: nothing to undo.
+ */
+export function unstart(
+  values: FormValues,
+  got: FormValues,
+  source: FormValues,
+  mode: CalculatorMode,
+): Restamped | null {
+  const kept = new Set([...got.orders, ...values.orders].map((o) => o.id));
+  const back = source.orders.filter((o) => !kept.has(o.id));
+  const settings = { ...values.settings, resumeAt: source.settings.resumeAt };
+  const r = restamp(values, got, { values: { ...source, settings }, done: [] }, mode);
+  const moved = (settings.resumeAt || undefined) !== (values.settings.resumeAt || undefined);
+  if (!r && back.length === 0 && !moved) return null;
+  const base = r?.values ?? values;
+  return {
+    values: { ...base, settings, orders: [...back, ...base.orders] },
+    done: new Map(),
+    undone: new Set(back.map((o) => o.id)),
+  };
+}
 
 /**
  * A tracked calc open for long keeps the progress it was opened (or last

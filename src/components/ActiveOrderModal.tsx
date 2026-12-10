@@ -34,6 +34,9 @@ export interface ActiveModalInfo {
   /** A pause between blocks running now — then the order above is the one
    *  that starts after it. */
   pause?: RunningPause;
+  /** Not on the line yet: when it starts — or, some of it made, starts
+   *  again (the calc waits for its start, the line stands still). */
+  startsAt?: { date: string; time: string; again: boolean };
 }
 
 interface Props {
@@ -85,7 +88,15 @@ function ActiveOrderModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={t('activeModal.title')}
+      aria-label={t(
+        info.pause
+          ? 'activeModal.paused'
+          : info.startsAt
+            ? info.startsAt.again
+              ? 'activeModal.stopped'
+              : 'activeModal.waiting'
+            : 'activeModal.title',
+      )}
       onClick={onClose}
     >
       <div
@@ -125,6 +136,14 @@ function ActiveOrderModal({
             <p className="text-xs tracking-wide text-ink-soft uppercase">
               {t('activeModal.afterPause')}
             </p>
+          </div>
+        ) : info.startsAt ? (
+          // Not on the line yet: waiting for its start.
+          <div className="mb-3 flex items-center gap-2 pr-6">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
+            <h2 className="text-base font-semibold text-ink">
+              {t(info.startsAt.again ? 'activeModal.stopped' : 'activeModal.waiting')}
+            </h2>
           </div>
         ) : (
           <div className="mb-3 flex items-center gap-2">
@@ -214,6 +233,14 @@ function ActiveOrderModal({
                 </li>
               ))}
             </ul>
+          )}
+          {info.startsAt && (
+            <Row
+              label={t(info.startsAt.again ? 'orders.orderResumes' : 'orders.orderStarts')}
+              value={<DateTime value={info.startsAt} />}
+              accent
+              nowrap
+            />
           )}
           <Row
             label={t('results.col.productionTime')}

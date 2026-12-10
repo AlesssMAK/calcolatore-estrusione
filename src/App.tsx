@@ -31,7 +31,7 @@ import type { CalcDiff, CalcVersion } from './utils/calcDiff';
 import { settleDiffs, type DiffSide } from './utils/calcMerge';
 import { revealJump } from './utils/tapToJump';
 import { activeStep, resultNow } from './utils/formTiming';
-import { restamp, type Restamped } from './utils/restamp';
+import { restamp, startMovedLater, unstart, type Restamped } from './utils/restamp';
 import { completedTotals } from './utils/completedTotals';
 import {
   ScheduleResultContext,
@@ -170,6 +170,8 @@ function computeActive(
     // Multi-size: when this size ends, then the sizes still to come (in the
     // order they run) and when each ends.
     const multi = sizes && sizes.length > 1;
+    // When it goes on the line (what's left of it).
+    const begin = multi ? sizes[sizeIdx].start : row.start;
     const otherSizes = multi
       ? sizes
           .map((sd, j) => ({ sd, j }))
@@ -193,6 +195,9 @@ function computeActive(
         orderMinutes: row.remainingMinutes,
         orderEnd: formatDateParts(row.end, lang),
         pause: pauseAt([...completed, ...rows], new Date(), result.hold) ?? undefined,
+        startsAt: begin.getTime() > resultNow(result)
+          ? { ...formatDateParts(begin, lang), again: produced > 0 || row.productionMinutes - row.remainingMinutes >= 0.5 }
+          : undefined,
       },
       orderIdx: i,
       sizeIdx,
@@ -580,15 +585,13 @@ function CalculatorApp() {
     computedOn?: ScheduleSnapshot,
     /** The progress was brought up to now: the form shows it (remounts). */
     restamped = false,
+    /** Completed orders back in the form (the start moved to later). */
+    undone?: ReadonlySet<string>,
   ) => {
     clearRestored();
     const frozen = !!values.settings.frozen;
-    const allCompleted =
-      newlyCompleted.length > 0
-        ? [...(keepCompleted ? completedRows : []), ...newlyCompleted]
-        : keepCompleted
-          ? completedRows
-          : [];
+    const prior = keepCompleted ? completedRows.filter((r) => !undone?.has(r.order.id)) : [];
+    const allCompleted = [...prior, ...newlyCompleted];
     stampRef.current =
       fromSaved && !frozen
         ? {
@@ -611,10 +614,7 @@ function CalculatorApp() {
     // calc isn't tracked → no collapse.
     const nextActive =
       fromSaved && !frozen
-        ? computeActive(r, i18n.resolvedLanguage ?? 'it', [
-            ...(keepCompleted ? completedRows : []),
-            ...newlyCompleted,
-          ])
+        ? computeActive(r, i18n.resolvedLanguage ?? 'it', allCompleted)
         : null;
     // Recomputed from the active-order modal → it stays open on the new state
     // (the next size / order once this one is done); otherwise it closes.
@@ -625,9 +625,9 @@ function CalculatorApp() {
         ? { orderIdx: nextActive.orderIdx, sizeIdx: nextActive.sizeIdx }
         : null,
     );
-    if (newlyCompleted.length > 0) {
+    if (newlyCompleted.length > 0 || (undone?.size ?? 0) > 0) {
       setCompletedRows((prev) => [
-        ...(keepCompleted ? prev : []),
+        ...(keepCompleted ? prev.filter((r) => !undone?.has(r.order.id)) : []),
         ...newlyCompleted,
       ]);
     } else if (!keepCompleted) {
@@ -730,6 +730,16 @@ function CalculatorApp() {
     if (!stamp || !fromSaved || values.settings.frozen) return null;
     try {
       const { source } = stamp;
+      // Its start moved to later by hand: it hasn't started — what the time
+      // made since it was computed is undone.
+      const now = Date.now();
+      if (
+        source.values &&
+        source.result.startAt.getTime() < now &&
+        startMovedLater(values.settings, stamp.got.settings, now)
+      ) {
+        return unstart(values, stamp.got, source.values, mode);
+      }
       const adv = buildAdvancedCalc(source, new Date(), currentScheduleFor(source));
       if (!adv) return null;
       const before = new Set((source.completedRows ?? []).map((r) => r.order.id));

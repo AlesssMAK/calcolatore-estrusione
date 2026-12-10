@@ -433,7 +433,9 @@
     "orderEnd": "Order ends",
     "calculate": "Recalculate",
     "paused": "Paused",
-    "afterPause": "After the pause"
+    "afterPause": "After the pause",
+    "waiting": "Waiting to start",
+    "stopped": "Line stopped"
   },
   "company": {
     "connect": "Connect Company",

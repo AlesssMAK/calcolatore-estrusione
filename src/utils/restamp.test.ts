@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildAdvancedCalc, splitCompleted } from './advance';
 import { calculateSchedule } from './calculator';
-import { restamp, type FreshProgress } from './restamp';
+import { restamp, startMovedLater, unstart, type FreshProgress } from './restamp';
 import type { FormValues } from '../formSchema';
 import type { SavedCalculation } from '../lib/calcHistory';
 import type { Order, ScheduleSnapshot } from '../types';
@@ -191,5 +191,54 @@ describe('restamp (a tracked calc open for long, then "Calcola")', () => {
     const out = restamp(values, got, freshAt(entry, at(7, 30)), 'sheets')!;
     expect(out.values.settings.startMode).toBe('manual');
     expect(out.values.settings.startAt).toBe(at(12).toISOString());
+  });
+});
+
+describe('unstart (the start of a tracked calc moved to later by hand)', () => {
+  const later = (v: FormValues, when: Date): FormValues => ({
+    ...v,
+    settings: { ...v.settings, startMode: 'manual', startAt: when.toISOString() },
+  });
+
+  it('only a start moved by hand to after now', () => {
+    const got = opened(plan(), at(6, 30)).values;
+    const now = at(7).getTime();
+    expect(startMovedLater(later(got, at(9)).settings, got.settings, now)).toBe(true);
+    // not moved / moved to before now
+    expect(startMovedLater(got.settings, got.settings, now)).toBe(false);
+    expect(startMovedLater(later(got, at(6, 45)).settings, got.settings, now)).toBe(false);
+  });
+
+  it('what the time made is undone: nothing made, the plan from the new start', () => {
+    const entry = plan();
+    // Opened at 08:30: "a" made by then (completed), "b" 30 made.
+    const adv = opened(entry, at(8, 30));
+    expect(adv.completedRows.map((r) => r.order.id)).toEqual(['a']);
+    const got = adv.values;
+    const out = unstart(later(structuredClone(got), at(10)), got, entry.values!, 'sheets')!;
+    expect(out.undone).toEqual(new Set(['a']));
+    expect(out.values.orders.map((o) => o.id)).toEqual(['a', 'b']);
+    expect(out.values.orders.map(counts)).toEqual([[], []]);
+    expect(out.values.settings.startAt).toBe(at(10).toISOString());
+    const split = calcola(out.values, at(8, 30));
+    expect(split.completed).toEqual([]);
+    expect(split.result.startAt).toEqual(at(10));
+    expect(split.result.endAt).toEqual(at(13));
+  });
+
+  it('a count entered by hand stays', () => {
+    const entry = plan();
+    const got = opened(entry, at(6, 30)).values; // a: 30 of size 1 (the time's)
+    const mine = later(structuredClone(got), at(10));
+    mine.orders[0].producedSheets = [{ sizeIndex: 0, value: 10 }];
+    const out = unstart(mine, got, entry.values!, 'sheets');
+    // (nothing of the time's left to undo: the size was changed by hand)
+    expect(out).toBeNull();
+  });
+
+  it('the time made nothing: nothing to undo', () => {
+    const entry = plan();
+    const got = structuredClone(entry.values!);
+    expect(unstart(later(structuredClone(got), at(10)), got, entry.values!, 'sheets')).toBeNull();
   });
 });
