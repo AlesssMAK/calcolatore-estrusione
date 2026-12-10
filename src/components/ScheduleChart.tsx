@@ -50,9 +50,9 @@ const PAD = 14;
 
 // Down the page: the scale's column; in a lane a block's name (in its frame,
 // beside its orders), the gaps; a lane's least width (several calcs) and its
-// most (as narrow as its words let it: an order's beside its sizes'); the row
-// of their names over them.
-const V = { axis: 60, block: 18, gap: 6, lane: 144, wide: 250, head: 30 };
+// most (narrow: an order's words beside its sizes', all across, running when
+// they don't fit); the row of their names over them.
+const V = { axis: 60, block: 18, gap: 10, lane: 144, wide: 170, head: 30 };
 // Across: the scale's row; in a lane a block's name (in its frame, over its
 // orders), the gaps, the orders (as low as their words let them: three lines
 // in a size); a calc's name over its lane; under a calc, before the next one's
@@ -64,13 +64,10 @@ const FRAME_PAD = 4;
 const DAY = 18;
 /** The shifts' band, under / beside the days' (when there are shifts). */
 const SHIFT_BAND = 13;
-/** Between two orders' figures (px). */
-const FIG_GAP = 4;
+/** Between two orders' figures (px): across, down the page. */
+const FIG_GAP = { h: 4, v: 10 };
 /** A size's white box in from its order's edge (px). */
 const INSET = 2;
-/** Down the page, an order narrower than this (px): its words written down
- *  it, beside its sizes. */
-const NARROW = 200;
 
 /** How long a stretch with nothing made is drawn at most (px) — a shift
  *  or two shown: as long as it is (no squeezing in so little time). */
@@ -328,8 +325,28 @@ export default function ScheduleChart({
     ro.observe(el);
     // (what's above it in its column: the period's words may take a line more)
     for (const near of [el.parentElement, el.previousElementSibling]) if (near) ro.observe(near);
+    // The mouse wheel: down the box while it goes that way; else along it,
+    // left / right (a chart all in view down the page, its calcs side by
+    // side wider than the box; across, the time).
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || e.deltaX !== 0 || e.deltaY === 0) return;
+      const fwd = e.deltaY > 0;
+      const downYet = fwd
+        ? el.scrollTop + el.clientHeight < el.scrollHeight - 1
+        : el.scrollTop > 0;
+      if (downYet) return;
+      const acrossYet = fwd
+        ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+        : el.scrollLeft > 0;
+      if (!acrossYet) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientWidth : 1;
+      el.scrollLeft += e.deltaY * unit;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       ro.disconnect();
+      el.removeEventListener('wheel', onWheel);
       scrollerRef.current = null;
     };
   }, []);
@@ -901,22 +918,15 @@ export default function ScheduleChart({
   type Cross = ReturnType<typeof crossOf>;
 
   /** How a lane's orders are drawn: across, their words over their sizes
-   *  (`head` px of the figure); down the page, beside them (`side` px) —
-   *  written down the lane (`strip`) when there's little room. */
+   *  (`head` px of the figure); down the page, beside them (`side` px: half
+   *  of it) — across, as everywhere. */
   const lookOf = (m: ChartModel) => {
     const x = crossOf(m);
     if (horizontal) {
       // (a line more: what's made of the one on the line)
-      return { x, head: 50, side: 0, strip: false };
+      return { x, head: 50, side: 0 };
     }
-    const width = laneW - x.mainAt - V.gap;
-    const strip = width < NARROW;
-    return {
-      x,
-      head: 0,
-      side: strip ? 34 : Math.round(Math.min(Math.max(width * 0.42, 100), 190)),
-      strip,
-    };
+    return { x, head: 0, side: Math.round((laneW - x.mainAt - V.gap) / 2) };
   };
   type Look = ReturnType<typeof lookOf>;
 
@@ -1049,27 +1059,20 @@ export default function ScheduleChart({
         {p.product && <span className="font-medium text-white/90">{p.product}</span>}
       </>
     );
-    const title = (run = true) => (
+    const title = (
       <div className="flex min-w-0 items-center gap-1 leading-4">
         {badge}
-        {run ? (
-          <div className="min-w-0 text-[12px] sm:text-[13px]">
-            <MarqueeText text={[p.orderNumber, p.product].filter(Boolean).join(' · ')}>
-              {titleWords}
-            </MarqueeText>
-          </div>
-        ) : (
-          <span className="truncate text-[12px] sm:text-[13px]">{titleWords}</span>
-        )}
+        <div className="min-w-0 text-[12px] sm:text-[13px]">
+          <MarqueeText center text={[p.orderNumber, p.product].filter(Boolean).join(' · ')}>
+            {titleWords}
+          </MarqueeText>
+        </div>
       </div>
     );
-    const line = (text: string, strong = false, run = true) => (
-      <div
-        className={`text-[11px] leading-[14px] tabular-nums ${strong ? 'font-semibold' : 'text-white/90'} ${
-          run ? '' : 'truncate'
-        }`}
-      >
-        {run ? <MarqueeText text={text} /> : text}
+    // (in the middle of its room; running when it doesn't fit)
+    const line = (text: string, strong = false) => (
+      <div className={`text-[11px] leading-[14px] tabular-nums ${strong ? 'font-semibold' : 'text-white/90'}`}>
+        <MarqueeText center text={text} />
       </div>
     );
 
@@ -1082,7 +1085,7 @@ export default function ScheduleChart({
       const p0 = P(g0);
       const p1 = P(g1);
       // (a gap between two orders' figures; none where it's torn)
-      const g = Math.min(FIG_GAP / 2, (p1 - p0) / 4);
+      const g = Math.min((horizontal ? FIG_GAP.h : FIG_GAP.v) / 2, (p1 - p0) / 4);
       const o0 = p0 + (before || edgeA ? 0 : g);
       const len = p1 - (after || edgeB ? 0 : g) - o0;
       /** Where a moment is in the figure. */
@@ -1130,9 +1133,9 @@ export default function ScheduleChart({
             role={opts.chart ? 'button' : undefined}
             tabIndex={opts.chart ? 0 : undefined}
             title={opts.title}
-            className={`absolute overflow-clip rounded px-1 pt-0.5 ${opts.fill || 'bg-white'} ${
-              opts.chart ? 'hover:bg-brand-50 focus-visible:bg-brand-50 focus-visible:outline-none' : ''
-            }`}
+            className={`absolute flex flex-col items-center justify-center overflow-clip rounded px-1 py-0.5 ${
+              opts.fill || 'bg-white'
+            } ${opts.chart ? 'hover:bg-brand-50 focus-visible:bg-brand-50 focus-visible:outline-none' : ''}`}
             style={
               horizontal
                 ? { left: c0, width: c1 - c0, top: look.head, bottom: INSET }
@@ -1140,10 +1143,10 @@ export default function ScheduleChart({
             }
           >
             {lines.length > 0 && (
-              // (staying in view along a long one)
+              // In its middle — moving along a long one to stay in view.
               <div
-                className={horizontal ? 'sticky left-0 w-max max-w-full' : 'sticky'}
-                style={horizontal ? undefined : { top: top0 + 2 }}
+                className={`sticky max-w-full ${horizontal ? 'w-max' : 'w-full'}`}
+                style={horizontal ? { left: 0, right: 0 } : { top: top0 + 2, bottom: 2 }}
               >
                 {lines.map((w, j) => (
                   <div
@@ -1154,7 +1157,7 @@ export default function ScheduleChart({
                         : 'text-[10px] text-ink-soft tabular-nums sm:text-[11px]'
                     }`}
                   >
-                    <MarqueeText text={w} />
+                    <MarqueeText center text={w} />
                   </div>
                 ))}
               </div>
@@ -1168,14 +1171,7 @@ export default function ScheduleChart({
         (lines: number) => {
           const span = fromTo(new Date(c.a), new Date(c.b));
           const long = dur(c.cut ? (c.b - c.a) / 60_000 : c.minutes);
-          if (horizontal || look.strip || lines >= 3) {
-            return [c.label, span, t('chart.work', { time: long })].slice(0, Math.max(lines, 0));
-          }
-          return lines === 2
-            ? [`${c.label} · ${long}`, span]
-            : lines === 1
-              ? [`${c.label} · ${long}`]
-              : [];
+          return [c.label, span, t('chart.work', { time: long })].slice(0, Math.max(lines, 0));
         };
 
       const torn = before || after || edgeA || edgeB;
@@ -1186,39 +1182,28 @@ export default function ScheduleChart({
       const goesOn = `${restarts} ${until}`;
       let words: ReactNode;
       if (horizontal) {
+        // Over its sizes, in the middle — moving along a long one to stay
+        // in view.
         words = (
-          <div className="sticky left-0 w-max max-w-full px-1.5 pt-1 text-white">
-            {title()}
-            {line(before ? goesOn : range)}
-            {!before && line(made ? `${work} · ${made}` : work, !!made)}
-          </div>
-        );
-      } else if (look.strip) {
-        // Little room across: written along the lane, read from below (as the
-        // days' and the blocks' names).
-        words = len >= 24 && (
-          <div className="absolute top-0 bottom-0 left-0 overflow-clip" style={{ width: look.side }}>
-            <div
-              className="sticky max-h-full px-px py-1 text-white"
-              style={{ top: top0, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-            >
-              {title(false)}
-              {line(before ? goesOn : `${range} · ${work}${p.made ? ` · ✓ ${dur(p.made.minutes)}` : ''}`, false, false)}
+          <div className="absolute top-0 right-0 left-0 flex justify-center" style={{ height: look.head }}>
+            <div className="sticky w-max max-w-full px-1.5 pt-1 text-white" style={{ left: 0, right: 0 }}>
+              {title}
+              {line(before ? goesOn : range)}
+              {!before && line(made ? `${work} · ${made}` : work, !!made)}
             </div>
           </div>
         );
       } else {
-        // Beside its sizes, a line under another — as many as it has room for.
+        // Beside its sizes, a line under another (all across, in the middle;
+        // what doesn't fit runs) — as many as it has room for.
         const rows: [number, ReactNode][] = [
+          [16, <div className="flex justify-center leading-4">{badge}</div>],
           [
             16,
-            <div className="flex min-w-0 items-center gap-1 leading-4">
-              {badge}
-              <div className="min-w-0 text-[13px] font-bold">
-                <MarqueeText text={p.orderNumber || p.product || ''}>
-                  {p.orderNumber ? number : p.product}
-                </MarqueeText>
-              </div>
+            <div className="text-[13px] leading-4 font-bold">
+              <MarqueeText center text={p.orderNumber || p.product || ''}>
+                {p.orderNumber ? number : p.product}
+              </MarqueeText>
             </div>,
           ],
           ...((before
@@ -1232,16 +1217,15 @@ export default function ScheduleChart({
                       [
                         14,
                         <div className="text-[11px] leading-[14px] font-medium">
-                          <MarqueeText text={p.product} />
+                          <MarqueeText center text={p.product} />
                         </div>,
                       ],
                     ]
                   : []),
                 [14, line(startsAt)],
                 [14, line(endsAt)],
-                // (in two lines, when it's narrow)
-                [28, <div className="text-[11px] leading-[14px] text-white/90">{work}</div>],
-                ...(made ? [[28, <div className="text-[11px] leading-[14px] font-semibold">{made}</div>]] : []),
+                [14, line(work)],
+                ...(made ? [[14, line(made, true)]] : []),
               ]) as [number, ReactNode][]),
         ];
         let room = len - 6;
@@ -1252,8 +1236,11 @@ export default function ScheduleChart({
           fit.push(el);
         }
         words = fit.length > 0 && (
-          <div className="absolute top-0 bottom-0 left-0" style={{ width: look.side }}>
-            <div className="sticky px-1.5 pt-1 text-white" style={{ top: top0 }}>
+          <div
+            className="absolute top-0 bottom-0 left-0 flex flex-col justify-center"
+            style={{ width: look.side }}
+          >
+            <div className="sticky px-1 py-0.5 text-white" style={{ top: top0, bottom: 0 }}>
               {fit.map((el, j) => (
                 <Fragment key={j}>{el}</Fragment>
               ))}
@@ -1378,26 +1365,33 @@ export default function ScheduleChart({
               }
             >
               {horizontal ? (
-                <div
-                  className="sticky left-0 w-max max-w-full px-2 text-[10px] font-semibold tracking-wide text-ink-soft uppercase"
-                  style={{ lineHeight: `${L.block - 1}px` }}
-                >
-                  <MarqueeText text={name} />
+                <div className="flex justify-center">
+                  <div
+                    className="sticky w-max max-w-full px-2 text-[10px] font-semibold tracking-wide text-ink-soft uppercase"
+                    style={{ left: 0, right: 0, lineHeight: `${L.block - 1}px` }}
+                  >
+                    <MarqueeText center text={name} />
+                  </div>
                 </div>
               ) : (
                 <div
-                  className="sticky text-[10px] font-semibold tracking-wide whitespace-nowrap text-ink-soft uppercase"
-                  style={{
-                    top: top0,
-                    padding: '8px 0',
-                    width: L.block - 1,
-                    lineHeight: `${L.block - 1}px`,
-                    // (read from below, as the days' names)
-                    writingMode: 'vertical-rl',
-                    transform: 'rotate(180deg)',
-                  }}
+                  className="absolute top-0 bottom-0 left-0 flex flex-col justify-center"
+                  style={{ width: L.block - 1 }}
                 >
-                  {name}
+                  <div
+                    className="sticky text-[10px] font-semibold tracking-wide whitespace-nowrap text-ink-soft uppercase"
+                    style={{
+                      top: top0,
+                      bottom: 0,
+                      padding: '8px 0',
+                      lineHeight: `${L.block - 1}px`,
+                      // (read from below, as the days' names)
+                      writingMode: 'vertical-rl',
+                      transform: 'rotate(180deg)',
+                    }}
+                  >
+                    {name}
+                  </div>
                 </div>
               )}
             </div>
@@ -1451,7 +1445,7 @@ export default function ScheduleChart({
               role="button"
               tabIndex={0}
               title={`⏸ ${name} · ${howLong}\n${formatSpan(q.start, q.end)}`}
-              className={`absolute flex cursor-pointer items-center gap-1 overflow-hidden rounded border border-dashed px-1.5 text-[10px] leading-3 text-ink transition hover:brightness-95 focus-visible:brightness-95 focus-visible:outline-none sm:text-[11px] ${faint}`}
+              className={`absolute flex cursor-pointer items-center justify-center gap-1 overflow-hidden rounded border border-dashed px-1.5 text-[10px] leading-3 text-ink transition hover:brightness-95 focus-visible:brightness-95 focus-visible:outline-none sm:text-[11px] ${faint}`}
               style={{
                 // (in an order: over its sizes, beside its words)
                 ...(!q.inOrder
@@ -1570,22 +1564,26 @@ export default function ScheduleChart({
         }
       >
         {room >= 16 && (
-          <div
-            className="sticky w-max text-[11px] font-semibold whitespace-nowrap text-ink"
-            style={
-              horizontal
-                ? { left: 0, padding: '0 6px', lineHeight: `${DAY}px` }
-                : {
-                    top: top0,
-                    padding: '6px 0',
-                    lineHeight: `${DAY}px`,
-                    // (read from below, as the blocks' names)
-                    writingMode: 'vertical-rl',
-                    transform: 'rotate(180deg)',
-                  }
-            }
-          >
-            {room < 72 ? parts.date : name}
+          // In its middle — staying in view while the day is.
+          <div className={`flex h-full justify-center ${horizontal ? '' : 'flex-col'}`}>
+            <div
+              className="sticky w-max text-[11px] font-semibold whitespace-nowrap text-ink"
+              style={
+                horizontal
+                  ? { left: 0, right: 0, padding: '0 6px', lineHeight: `${DAY}px` }
+                  : {
+                      top: top0,
+                      bottom: 0,
+                      padding: '6px 0',
+                      lineHeight: `${DAY}px`,
+                      // (read from below, as the blocks' names)
+                      writingMode: 'vertical-rl',
+                      transform: 'rotate(180deg)',
+                    }
+              }
+            >
+              {room < 72 ? parts.date : name}
+            </div>
           </div>
         )}
       </div>
@@ -1615,21 +1613,24 @@ export default function ScheduleChart({
         }
       >
         {room >= 30 && (
-          <div
-            className="sticky w-max text-[9px] font-semibold whitespace-nowrap text-ink-soft"
-            style={
-              horizontal
-                ? { left: 0, padding: '0 4px', lineHeight: `${SHIFT_BAND}px` }
-                : {
-                    top: top0,
-                    padding: '4px 0',
-                    lineHeight: `${SHIFT_BAND}px`,
-                    writingMode: 'vertical-rl',
-                    transform: 'rotate(180deg)',
-                  }
-            }
-          >
-            {words}
+          <div className={`flex h-full justify-center ${horizontal ? '' : 'flex-col'}`}>
+            <div
+              className="sticky w-max text-[9px] font-semibold whitespace-nowrap text-ink-soft"
+              style={
+                horizontal
+                  ? { left: 0, right: 0, padding: '0 4px', lineHeight: `${SHIFT_BAND}px` }
+                  : {
+                      top: top0,
+                      bottom: 0,
+                      padding: '4px 0',
+                      lineHeight: `${SHIFT_BAND}px`,
+                      writingMode: 'vertical-rl',
+                      transform: 'rotate(180deg)',
+                    }
+              }
+            >
+              {words}
+            </div>
           </div>
         )}
       </div>
@@ -1814,7 +1815,7 @@ export default function ScheduleChart({
           {shown.map((l, k) => (
             <div
               key={l.key}
-              className={`flex min-w-0 items-center overflow-hidden px-1.5 ${k > 0 ? 'border-l border-neutral-200' : ''} ${
+              className={`flex min-w-0 items-center justify-center overflow-hidden px-1.5 ${k > 0 ? 'border-l border-neutral-200' : ''} ${
                 several && k % 2 ? ZEBRA : ''
               }`}
               // (as wide as the lane under it, whatever its name)

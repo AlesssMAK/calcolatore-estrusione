@@ -12,10 +12,13 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 function MarqueeText({
   text,
   className,
+  center,
   children,
 }: {
   text: string;
   className?: string;
+  /** In the middle of its room while it fits (running: from its start). */
+  center?: boolean;
   /** Shown instead of the bare `text` (the same text, parts of it marked). */
   children?: ReactNode;
 }) {
@@ -38,7 +41,12 @@ function MarqueeText({
   }, [text]);
   const dur = Math.max(3, Math.round(shift / 25)); // slow: ~25px/s
   return (
-    <span ref={outerRef} className="block min-w-0 flex-1 overflow-hidden">
+    <span
+      ref={outerRef}
+      className={`block min-w-0 flex-1 overflow-hidden${
+        center ? (shift > 0 ? ' text-left' : ' text-center') : ''
+      }`}
+    >
       <span
         ref={innerRef}
         className={`inline-block whitespace-nowrap${
