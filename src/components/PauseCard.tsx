@@ -188,26 +188,14 @@ function PauseCard({
             )}
           </span>
         )}
-        {textMode ? (
-          <BareButton
-            title={t('orders.pauseRemove')}
-            onClick={onRemove}
-            iconCls="text-ink-soft group-hover/ib:text-danger group-focus-visible/ib:text-danger"
-            className="ml-0.5"
-          >
-            <CloseIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          </BareButton>
-        ) : (
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={t('orders.pauseRemove')}
+        <BareButton
           title={t('orders.pauseRemove')}
-          className="ml-0.5 flex h-7 w-6 shrink-0 items-center justify-center rounded text-xs text-ink-soft transition hover:bg-white hover:text-danger"
+          onClick={onRemove}
+          x="remove"
+          className="ml-0.5"
         >
-          ✕
-        </button>
-        )}
+          <CloseIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+        </BareButton>
         {foldable && textMode && (
           <BareButton
             title={t('orders.pauseSlots')}

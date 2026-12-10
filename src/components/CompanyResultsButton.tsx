@@ -5,13 +5,13 @@ import { useCatalog } from '../contexts/CatalogContext';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchCompanyCalcs, type CompanyCalc } from '../lib/sharedCalc';
 import { loadHistory } from '../lib/calcHistory';
-import { CloseIcon, ProductionIcon, PauseIcon, PlayIcon } from './ActionIcons';
+import { CloseIcon, GanttIcon, ProductionIcon, PauseIcon, PlayIcon } from './ActionIcons';
 import BareButton from './BareButton';
 import { bareIconSize, bareNeutral } from './formStyles';
 import PauseNowNote from './PauseNowNote';
 import { useMenuPlacement } from '../hooks/useMenuPlacement';
 import { pauseAt } from '../utils/pauseAt';
-import { onProductionList } from '../utils/companyReport';
+import { isFinished, onProductionList } from '../utils/companyReport';
 import {
   floatBadgeCls,
   floatBtnCls,
@@ -28,7 +28,9 @@ interface Props {
   onDelete?: (calc: CompanyCalc) => void | Promise<void>;
   /** Bump to re-read the list (after a publish/unpublish). */
   refreshKey?: number;
-  /** "Report" at the bottom of the list: production status of all results. */
+  /** "Report" at the bottom of the list: production status of all results.
+   *  «Grafico» under it (with a result in production): the Produzione page's
+   *  chart — every one on a time scale; its ← comes back here. */
   onOpenReport?: () => void;
   /** ⏸ / ▶: pause a running result or start it again. Resolves to the updated
    *  row (null on failure). Shown where this device may edit the result. */
@@ -87,6 +89,10 @@ function CompanyResultsButton({
     const now = new Date();
     return list.filter((c) => onProductionList(c.payload, now));
   };
+  // «Grafico»: as on the Produzione page, with one still in production.
+  const chartable = open && items.some((c) => !isFinished(c.payload, new Date()));
+  const footBtnCls =
+    'flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-brand-700 transition hover:bg-brand-50 focus:outline-none focus-visible:bg-brand-50';
 
   // Keep the badge count fresh (also when closed) so members notice new results.
   useEffect(() => {
@@ -322,7 +328,7 @@ function CompanyResultsButton({
                           });
                         }}
                         title={t('company.unpublish')}
-                        iconCls="text-ink-soft group-hover/ib:text-danger group-focus-visible/ib:text-danger"
+                        x="remove"
                         className="mr-1"
                       >
                         <CloseIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -333,19 +339,38 @@ function CompanyResultsButton({
               })}
             </ul>
           )}
-          {onOpenReport && (
-            <div className="mt-1 border-t border-neutral-100 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenReport();
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-brand-700 transition hover:bg-brand-50"
-              >
-                <span aria-hidden>📊</span>
-                <span>{t('report.open')}</span>
-              </button>
+          {(onOpenReport || chartable) && (
+            <div className="mt-1 flex flex-col gap-0.5 border-t border-neutral-100 pt-1">
+              {onOpenReport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenReport();
+                  }}
+                  className={footBtnCls}
+                >
+                  <span aria-hidden className="w-5 text-center">📊</span>
+                  <span>{t('report.open')}</span>
+                </button>
+              )}
+              {chartable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    navigate(`/produzione/grafico${search}`, {
+                      state: { chart: true, from: 'calc' },
+                    });
+                  }}
+                  className={footBtnCls}
+                >
+                  <span aria-hidden className="flex w-5 justify-center">
+                    <GanttIcon className="h-4 w-4" />
+                  </span>
+                  <span>{t('chart.open')}</span>
+                </button>
+              )}
             </div>
           )}
         </div>
