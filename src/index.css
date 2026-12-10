@@ -236,8 +236,23 @@ button:disabled,
 .marquee-anim {
   animation: marquee-x var(--marquee-dur, 6s) ease-in-out infinite alternate;
 }
+/* (written down: running down — the chart down the page) */
+@keyframes marquee-y {
+  0%,
+  12% {
+    transform: translateY(0);
+  }
+  88%,
+  100% {
+    transform: translateY(var(--marquee-shift, 0));
+  }
+}
+.marquee-anim-y {
+  animation: marquee-y var(--marquee-dur, 6s) ease-in-out infinite alternate;
+}
 @media (prefers-reduced-motion: reduce) {
-  .marquee-anim {
+  .marquee-anim,
+  .marquee-anim-y {
     animation: none;
   }
 }
