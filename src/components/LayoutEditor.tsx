@@ -19,16 +19,18 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import OrderNumberTag from './OrderNumberTag';
+import { CheckIcon } from './ActionIcons';
 import SortableItem from './SortableItem';
 import MarqueeText from './MarqueeText';
 import PauseChip from './PauseChip';
 import type { BlockParams } from './MoveToBlockModal';
 import type { FormValues } from '../formSchema';
-import type { GapMode } from '../types';
+import type { GapMode, ScheduledOrder } from '../types';
 import { blockLists, layoutMoves, pauseOf, placedCount } from '../utils/blocks';
 import { effectiveValue } from '../utils/inherit';
-import { sizesText } from '../utils/search';
+import { sizesText, type SearchableOrder } from '../utils/search';
 import { sizesLine } from '../utils/sizeGroups';
+import { formatShortDateTime } from '../utils/format';
 
 /** A block here: what it was (`home`, its index when opened) and its orders. */
 interface Block {
@@ -56,6 +58,22 @@ interface Props {
   /** Something done to the form from here already (an order made): «Applica»
    *  on, to keep it. */
   pending?: boolean;
+  /** The completed orders (as they ran): «✓ Completati» above the blocks —
+   *  folded unless `completedOpen`. */
+  completed?: ScheduledOrder[];
+  completedOpen?: boolean;
+  onToggleCompleted?: () => void;
+  /** ↩ on completed ones (their ids): back in the form, each in its block
+   *  (what's moved here applied first). */
+  onRestore?: (ids: string[], layout: Layout | null) => void;
+  /** ✓ on an order in a block: made all — on one so marked, or brought back,
+   *  taken back (what's moved here applied first). */
+  onComplete?: (id: string, layout: Layout | null) => void;
+  /** Marked here till «Applica»: brought back (↩, in their blocks) / to
+   *  complete (✓: shown with the completed ones, still in their blocks in the
+   *  form — split off once computed). */
+  restored?: string[];
+  done?: string[];
 }
 
 /** What «Applica» passes on. */
@@ -113,13 +131,23 @@ export default function LayoutEditor({
   onAdd,
   made,
   pending,
+  completed = [],
+  completedOpen,
+  onToggleCompleted,
+  onRestore,
+  onComplete,
+  restored,
+  done,
 }: Props) {
   'use no memo';
   const { t, i18n } = useTranslation();
   const placedN = placedCount(orders) || orders.length;
   const placed = orders.slice(0, placedN);
-  // The blocks as they are (their boundaries' pauses stay where they are).
-  const [initial] = useState(() => blockLists(placed, gapMode));
+  // The blocks as they are (their boundaries' pauses stay where they are) —
+  // without the orders marked ✓: those go at their block's end, out of sight.
+  const [all] = useState(() => blockLists(placed, gapMode));
+  const isDoneIdx = (i: number) => !!done?.includes(orders[i]?.id);
+  const initial = all.map(list => list.filter(i => !isDoneIdx(i)));
   const [blocks, setBlocks] = useState<Block[]>(() =>
     initial.map((items, k) => ({ key: `b:${k}`, home: k, items }))
   );
@@ -130,9 +158,12 @@ export default function LayoutEditor({
     id: string;
     after: boolean;
   } | null>(null);
-  const boundary = initial.map(list =>
+  const boundary = all.map(list =>
     pauseOf(placed[list[list.length - 1]], gapMode)
   );
+  // A block whose orders are all marked ✓.
+  const allDone = (b: Block) =>
+    b.items.length === 0 && all[b.home].some(isDoneIdx);
   const multi = blocks.length > 1;
   const changed =
     blocks.some((b, k) => b.items.join() !== initial[k].join()) ||
@@ -145,7 +176,11 @@ export default function LayoutEditor({
     cavity: effectiveValue(orders, i, 'cavity'),
   });
   const moved = layoutMoves(orders, blocks, paramsOf, gapMode);
-  const layout = (): Layout => [blocks.map(b => b.items), free, moved];
+  const layout = (): Layout => [
+    blocks.map(b => [...b.items, ...all[b.home].filter(isDoneIdx)]),
+    free,
+    moved,
+  ];
 
   // «+» under a block (n: its number; none: the only one). What's moved here
   // goes to the form first: the new order is made in its card, at the end of
@@ -313,6 +348,20 @@ export default function LayoutEditor({
       !o.useTotalLength && o.sizes?.length ? sizesLine(o.sizes) : sizesText(o);
     const takes = moved.get(i);
     const isMade = !!made?.includes(o.id);
+    const isBack = !!restored?.includes(o.id);
+    // ✓: the order made all (one brought back: back with the completed ones).
+    const checkTitle = t(isBack ? 'organize.unrestore' : 'orders.completeOrder');
+    const check = onComplete && group !== FREE && !isMade && (
+      <button
+        type="button"
+        onClick={() => onComplete(o.id, changed ? layout() : null)}
+        aria-label={checkTitle}
+        title={checkTitle}
+        className={`${arrowCls} hover:border-success hover:text-success`}
+      >
+        <CheckIcon className="h-4 w-4" />
+      </button>
+    );
     const arrow = (dir: -1 | 1) => {
       const step = stepOf(group, idx, dir);
       const title = step?.block
@@ -349,7 +398,9 @@ export default function LayoutEditor({
                   ? 'border-amber-300'
                   : isMade
                     ? 'border-success'
-                    : 'border-neutral-200'
+                    : isBack
+                      ? 'border-brand-300'
+                      : 'border-neutral-200'
               }`}
             >
               <button
@@ -371,6 +422,11 @@ export default function LayoutEditor({
                     {t('organize.madeBadge')}
                   </span>
                 )}
+                {isBack && (
+                  <span className="mb-0.5 inline-block rounded bg-brand-50 px-1.5 py-px text-[10px] font-semibold tracking-wide text-brand-700 uppercase">
+                    ↩ {t('organize.restoredBadge')}
+                  </span>
+                )}
                 {o.productName?.trim() ? (
                   <MarqueeText
                     text={o.productName.trim()}
@@ -390,6 +446,7 @@ export default function LayoutEditor({
                   </span>
                 )}
               </span>
+              {check}
               {arrow(-1)}
               {arrow(1)}
             </li>
@@ -412,6 +469,123 @@ export default function LayoutEditor({
     </SortableContext>
   );
 
+  // The completed orders — the ones marked ✓ here first: each back with ↩
+  // (a marked one: unmarked), or all the completed ones.
+  const lang = i18n.resolvedLanguage ?? 'it';
+  const marked = orders.filter(o => done?.includes(o.id));
+  const listed = marked.length + completed.length;
+  const doneItem = (
+    o: SearchableOrder & { id: string },
+    note: ReactNode,
+    back: { title: string; run: () => void } | null
+  ) => {
+    const sizes =
+      !o.useTotalLength && o.sizes?.length ? sizesLine(o.sizes) : sizesText(o);
+    return (
+      <li
+        key={o.id}
+        className="flex items-center gap-2 rounded-md border border-neutral-200 bg-white/70 px-2 py-1.5"
+      >
+        <span aria-hidden className="w-5 shrink-0 text-center text-success">
+          ✓
+        </span>
+        <OrderNumberTag value={o.orderNumber} />
+        <span className="min-w-0 flex-1">
+          {o.productName?.trim() ? (
+            <MarqueeText
+              text={o.productName.trim()}
+              className="text-sm font-medium text-ink-soft"
+            />
+          ) : (
+            <span className="block text-sm text-ink-soft">—</span>
+          )}
+          {sizes && (
+            <span className="block truncate text-[11px] text-ink-soft">
+              {sizes}
+            </span>
+          )}
+          <span className="block truncate text-[11px] text-ink-soft">
+            {note}
+          </span>
+        </span>
+        {back && (
+          <button
+            type="button"
+            onClick={back.run}
+            aria-label={back.title}
+            title={back.title}
+            className={arrowCls}
+          >
+            ↩
+          </button>
+        )}
+      </li>
+    );
+  };
+  const completedList = listed > 0 && (
+    <div className="mb-3 rounded-lg border border-success/30 bg-success/5 p-1.5">
+      <div className="flex items-center gap-2 px-0.5">
+        <button
+          type="button"
+          onClick={onToggleCompleted}
+          aria-expanded={!!completedOpen}
+          className="flex h-8 min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-semibold text-success uppercase"
+        >
+          <span aria-hidden className="w-3 shrink-0 text-center">
+            {completedOpen ? '▾' : '▸'}
+          </span>
+          <span className="truncate">
+            ✓ {t('advance.completedCount', { n: listed })}
+          </span>
+        </button>
+        {onRestore && completed.length > 0 && (
+          <button
+            type="button"
+            onClick={() =>
+              onRestore(
+                completed.map(r => r.order.id),
+                changed ? layout() : null
+              )
+            }
+            className="h-8 shrink-0 rounded-md border border-neutral-300 bg-white px-2.5 text-xs font-medium text-ink shadow-sm transition hover:border-brand-500 hover:text-brand-600"
+          >
+            ↩ {t('organize.restoreAll')}
+          </button>
+        )}
+      </div>
+      {completedOpen && (
+        <ol className="mt-1.5 space-y-1.5">
+          {marked.map(o =>
+            doneItem(
+              o,
+              <span className="font-semibold text-success">
+                {t('organize.doneBadge')}
+              </span>,
+              onComplete
+                ? {
+                    title: t('organize.undoComplete'),
+                    run: () => onComplete(o.id, changed ? layout() : null),
+                  }
+                : null
+            )
+          )}
+          {completed.map(r =>
+            doneItem(
+              r.order,
+              `${t('orders.sizeEnds')} ${formatShortDateTime(r.end, lang)}`,
+              onRestore
+                ? {
+                    title: t('advance.restoreCompleted'),
+                    run: () => onRestore([r.order.id], changed ? layout() : null),
+                  }
+                : null
+            )
+          )}
+        </ol>
+      )}
+    </div>
+  );
+
   return (
     <>
       <p className="px-4 pt-3 text-xs text-ink-soft sm:px-5">
@@ -419,6 +593,7 @@ export default function LayoutEditor({
       </p>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
+        {completedList}
         <DndContext
           sensors={sensors}
           collisionDetection={collision}
@@ -489,13 +664,14 @@ export default function LayoutEditor({
                             b.key,
                             b.items,
                             <EmptyBlock id={emptyId(b.key)}>
-                              ⚠{' '}
-                              {t(
-                                boundary[k]
-                                  ? 'orders.moveEmpties'
-                                  : 'orders.moveEmptiesNoPause',
-                                { n: k + 1 }
-                              )}
+                              {allDone(b)
+                                ? `✓ ${t('organize.blockDone')}`
+                                : `⚠ ${t(
+                                    boundary[k]
+                                      ? 'orders.moveEmpties'
+                                      : 'orders.moveEmptiesNoPause',
+                                    { n: k + 1 }
+                                  )}`}
                             </EmptyBlock>
                           )}
                           {b.items.length > 0 && addButton(k, k + 1)}

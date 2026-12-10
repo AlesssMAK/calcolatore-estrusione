@@ -319,7 +319,7 @@
       "layout": "Disposizione",
       "production": "Produzione"
     },
-    "layoutHint": "Dove stanno gli ordini: nel modulo, nei risultati e quindi in produzione. Trascina (⠿) o usa ↑↓: un blocco si sposta intero; un ordine anche in un altro blocco, e ne prende i parametri. Le pause restano tra i blocchi.",
+    "layoutHint": "Dove stanno gli ordini: nel modulo, nei risultati e quindi in produzione. Trascina (⠿) o usa ↑↓: un blocco si sposta intero; un ordine anche in un altro blocco, e ne prende i parametri. Le pause restano tra i blocchi. ✓ completa un ordine, ↩ lo riporta: tutto vale con «Applica».",
     "blockUp": "Sposta il blocco su",
     "blockDown": "Sposta il blocco giù",
     "toBlock": "Sposta nel Blocco {{n}}",
@@ -328,7 +328,13 @@
     "addOrder": "Aggiungi Ordine",
     "newIn": "Nuovo Ordine · Blocco {{n}}",
     "newOne": "Nuovo Ordine",
-    "addNew": "Aggiungi"
+    "addNew": "Aggiungi",
+    "restoreAll": "Ripristina Tutti",
+    "unrestore": "Di nuovo tra i completati",
+    "undoComplete": "Annulla completamento",
+    "doneBadge": "Da completare",
+    "restoredBadge": "Ripristinato",
+    "blockDone": "Tutti gli ordini del blocco saranno completati"
   },
   "results": {
     "title": "Risultato",
@@ -733,8 +739,7 @@
     "updateToNow": "Aggiorna a Ora",
     "assumption": "assumendo produzione secondo piano",
     "completedCount": "{{n}} completati",
-    "restoreCompleted": "Ripristina",
-    "restoreHint": "Clic: uno · Tieni premuto: tutti"
+    "restoreCompleted": "Ripristina"
   },
   "completed": {
     "title": "Completati",

@@ -319,7 +319,7 @@
       "layout": "Layout",
       "production": "Production"
     },
-    "layoutHint": "Where the orders stand: in the form, in the results and so in production. Drag (⠿) or use ↑↓: a block moves whole; an order into another block too, taking its parameters. The pauses stay between the blocks.",
+    "layoutHint": "Where the orders stand: in the form, in the results and so in production. Drag (⠿) or use ↑↓: a block moves whole; an order into another block too, taking its parameters. The pauses stay between the blocks. ✓ completes an order, ↩ brings it back: all of it counts with «Apply».",
     "blockUp": "Move the block up",
     "blockDown": "Move the block down",
     "toBlock": "Move into Block {{n}}",
@@ -328,7 +328,13 @@
     "addOrder": "Add Order",
     "newIn": "New Order · Block {{n}}",
     "newOne": "New Order",
-    "addNew": "Add"
+    "addNew": "Add",
+    "restoreAll": "Restore All",
+    "unrestore": "Back to the completed ones",
+    "undoComplete": "Undo completion",
+    "doneBadge": "To complete",
+    "restoredBadge": "Restored",
+    "blockDone": "All the orders of the block will be completed"
   },
   "results": {
     "title": "Result",
@@ -733,8 +739,7 @@
     "updateToNow": "Update to Now",
     "assumption": "assuming production went to plan",
     "completedCount": "{{n}} completed",
-    "restoreCompleted": "Restore",
-    "restoreHint": "Click: one · Hold: all"
+    "restoreCompleted": "Restore"
   },
   "completed": {
     "title": "Completed",

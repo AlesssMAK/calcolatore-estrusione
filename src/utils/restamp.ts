@@ -50,8 +50,14 @@ const batchKey = (o: Order, fields: readonly Field[]) =>
     fields.map((f) => entries(o, f).flatMap((e, p) => (filled(e?.value) ? [[p, e.value]] : []))),
   );
 
+/** What an order's produced is kept in: its sizes' rows, a total-meters
+ *  order's batches. */
+export const producedFields = (mode: CalculatorMode): Field[] => [
+  ...new Set([...batchFields(mode), ...sizeFields(mode)]),
+];
+
 /** An order the plan has made by now: every size (all the meters) produced. */
-function madeOrder(o: Order, mode: CalculatorMode): Order {
+export function madeOrder(o: Order, mode: CalculatorMode): Order {
   const [count, rate, total] =
     mode === 'profiles'
       ? (['producedProfiles', 'profilesPerPackage', 'producedPackages'] as const)

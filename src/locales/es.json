@@ -319,7 +319,7 @@
       "layout": "Disposición",
       "production": "Producción"
     },
-    "layoutHint": "Dónde están los pedidos: en el formulario, en los resultados y por tanto en producción. Arrastra (⠿) o usa ↑↓: un bloque se mueve entero; un pedido también a otro bloque, y toma sus parámetros. Las pausas se quedan entre los bloques.",
+    "layoutHint": "Dónde están los pedidos: en el formulario, en los resultados y por tanto en producción. Arrastra (⠿) o usa ↑↓: un bloque se mueve entero; un pedido también a otro bloque, y toma sus parámetros. Las pausas se quedan entre los bloques. ✓ completa un pedido, ↩ lo devuelve: todo vale con «Aplicar».",
     "blockUp": "Subir el bloque",
     "blockDown": "Bajar el bloque",
     "toBlock": "Mover al Bloque {{n}}",
@@ -328,7 +328,13 @@
     "addOrder": "Añadir Pedido",
     "newIn": "Nuevo Pedido · Bloque {{n}}",
     "newOne": "Nuevo Pedido",
-    "addNew": "Añadir"
+    "addNew": "Añadir",
+    "restoreAll": "Restaurar Todos",
+    "unrestore": "De nuevo entre los completados",
+    "undoComplete": "Deshacer completado",
+    "doneBadge": "Por completar",
+    "restoredBadge": "Restaurado",
+    "blockDone": "Todos los pedidos del bloque se completarán"
   },
   "results": {
     "title": "Resultado",
@@ -733,8 +739,7 @@
     "updateToNow": "Actualizar a Ahora",
     "assumption": "asumiendo producción según lo previsto",
     "completedCount": "{{n}} completados",
-    "restoreCompleted": "Restaurar",
-    "restoreHint": "Clic: uno · Mantener: todos"
+    "restoreCompleted": "Restaurar"
   },
   "completed": {
     "title": "Completados",

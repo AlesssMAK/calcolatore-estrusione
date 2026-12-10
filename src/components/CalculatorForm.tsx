@@ -123,6 +123,9 @@ interface Props {
   registerGetValues?: (fn: (() => FormValues) | null) => void;
   /** Whether the form holds changes not saved yet (a pull waits for them). */
   registerHasEdits?: (fn: (() => boolean) | null) => void;
+  /** Register opening «Organizza» on the completed orders (the results'
+   *  «↩ Ripristina»). Null when there's no «Organizza» here. */
+  registerOrganize?: (fn: (() => void) | null) => void;
   /** Before a submit of a tracked calc: what wasn't changed by hand brought
    *  to where production stands now (null: nothing to change). */
   freshen?: (values: FormValues) => Restamped | null;
@@ -197,6 +200,7 @@ function CalculatorForm({
   registerSetProduced,
   registerGetValues,
   registerHasEdits,
+  registerOrganize,
   freshen,
   chartOpen,
   activeLoc,
@@ -254,6 +258,9 @@ function CalculatorForm({
   const keepCompletedRef = useRef(false);
   // Set by "✓ Completa": skip the scroll-to-results after the recompute.
   const stayInPlaceRef = useRef(false);
+  // Completed orders brought back in «Organizza»: out of the completed ones
+  // with the recompute. Read in onSubmit, reset after.
+  const backRef = useRef<string[]>([]);
 
   useEffect(() => {
     return () => {
@@ -419,7 +426,10 @@ function CalculatorForm({
       noLimits: !!values.settings.noLimits,
       lineOnAt: values.settings.lineOnAt,
     };
-    const undone = fresh?.undone;
+    const back = backRef.current;
+    backRef.current = [];
+    const undone =
+      back.length > 0 ? new Set([...(fresh?.undone ?? []), ...back]) : fresh?.undone;
     onResult(outSchedule, outValues, keepCompleted, newlyCompleted, snapshot, !!fresh, undone);
     // Persist the computed result so the user can re-open it from the
     // "Salvati" dropdown without recalculating. Best-effort: storage errors
@@ -555,10 +565,19 @@ function CalculatorForm({
     );
   };
 
+  // After «Organizza»: recompute when the form can be computed — or, with
+  // orders made / brought back there, anyway, those then shown.
+  const recomputeOrganized = (made: string[], back: string[]) => {
+    if (made.length || back.length || liveSchedule(methods.getValues(), mode)) {
+      backRef.current = back;
+      recomputeInPlace([...made, ...back]);
+    }
+  };
+
   // Store a production sequence as the custom queue (or drop it when it's just
-  // the form order), then recompute when the form can be computed — or, with
-  // orders just made in «Organizza» (`made`), anyway, those then shown.
-  const applyQueue = (seq: SeqStep[], made: string[] = []) => {
+  // the form order), then recompute (see recomputeOrganized; `back`:
+  // completed orders brought back there).
+  const applyQueue = (seq: SeqStep[], made: string[] = [], back: string[] = []) => {
     ensureSizeUids();
     const values = methods.getValues();
     methods.setValue(
@@ -568,17 +587,12 @@ function CalculatorForm({
         : undefined,
       { shouldDirty: true },
     );
-    if (made.length || liveSchedule(methods.getValues(), mode)) {
-      recomputeInPlace(made);
-    }
+    recomputeOrganized(made, back);
   };
 
   // «Organizza › Disposizione» applied: the same, without the queue.
-  const applyLayout = (made: string[]) => {
-    if (made.length || liveSchedule(methods.getValues(), mode)) {
-      recomputeInPlace(made);
-    }
-  };
+  const applyLayout = (made: string[], back: string[] = []) =>
+    recomputeOrganized(made, back);
 
   // ▶ "Senza coda": produce this size next — right after the one in production
   // (that one finishes first), or first when nothing has started yet.
@@ -832,6 +846,8 @@ function CalculatorForm({
             revealOrder={revealOrder}
             onApplyQueue={readOnly ? undefined : applyQueue}
             onLayoutApplied={readOnly ? undefined : applyLayout}
+            completed={completedRows}
+            registerOrganize={registerOrganize}
           />
           </HaltContext.Provider>
           </TextModeContext.Provider>

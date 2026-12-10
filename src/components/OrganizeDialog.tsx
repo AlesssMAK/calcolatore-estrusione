@@ -7,7 +7,7 @@ import { CloseIcon } from './ActionIcons';
 import LayoutEditor, { type Layout } from './LayoutEditor';
 import QueueEditor from './QueueEditor';
 import type { FormValues } from '../formSchema';
-import type { CalculatorMode } from '../types';
+import type { CalculatorMode, ScheduledOrder } from '../types';
 import type { SeqStep } from '../utils/queue';
 
 type Tab = 'layout' | 'production';
@@ -39,6 +39,15 @@ interface Props {
   pending?: boolean;
   /** Produzione «Applica» (closes it): the sizes' production order. */
   onApplyQueue: (seq: SeqStep[]) => void;
+  /** Disposizione: the completed orders (↩ back), ✓ on the others — see
+   *  LayoutEditor. */
+  completed?: ScheduledOrder[];
+  completedOpen?: boolean;
+  onToggleCompleted?: () => void;
+  onRestore?: (ids: string[], layout: Layout | null) => void;
+  onComplete?: (id: string, layout: Layout | null) => void;
+  restored?: string[];
+  done?: string[];
 }
 
 const tabCls = (on: boolean) =>
@@ -65,6 +74,13 @@ export default function OrganizeDialog({
   made,
   pending,
   onApplyQueue,
+  completed,
+  completedOpen,
+  onToggleCompleted,
+  onRestore,
+  onComplete,
+  restored,
+  done,
 }: Props) {
   const { t } = useTranslation();
   const { getValues } = useFormContext<FormValues>();
@@ -194,6 +210,13 @@ export default function OrganizeDialog({
             onAdd={onAddOrder}
             made={made}
             pending={pending}
+            completed={completed}
+            completedOpen={completedOpen}
+            onToggleCompleted={onToggleCompleted}
+            onRestore={onRestore}
+            onComplete={onComplete}
+            restored={restored}
+            done={done}
           />
         </div>
         <div
