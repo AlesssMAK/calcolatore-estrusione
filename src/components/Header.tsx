@@ -90,7 +90,7 @@ function Header({ title, homeHref, production }: Props) {
                   onClick={disconnect}
                   title={t('company.disconnect')}
                   aria-label={t('company.disconnect')}
-                  className="flex h-5 w-5 items-center justify-center rounded-full text-ink-soft transition hover:bg-brand-100 hover:text-danger focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:outline-none"
+                  className="flex h-5 w-5 items-center justify-center text-ink-soft transition hover:scale-125 hover:text-danger focus:outline-none focus-visible:scale-125 focus-visible:text-danger active:scale-90"
                 >
                   <CloseIcon className="h-3 w-3" />
                 </button>

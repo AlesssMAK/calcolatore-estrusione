@@ -137,7 +137,7 @@ function SavedPiramideButton({ onRestore, refreshKey }: Props) {
                       setItems(loadPiramideHistory());
                     }}
                     title={t('saved.delete')}
-                    iconCls="text-ink-soft group-hover/ib:text-danger group-focus-visible/ib:text-danger"
+                    x="remove"
                     className="mr-1"
                   >
                     <CloseIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />

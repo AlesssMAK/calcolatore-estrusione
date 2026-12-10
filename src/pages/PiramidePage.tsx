@@ -8,8 +8,10 @@ import ImportFromSaved from '../components/piramide/ImportFromSaved';
 import SavedPiramideButton from '../components/piramide/SavedPiramideButton';
 import UseInCalculator from '../components/piramide/UseInCalculator';
 import { toolBtnCls, toolIconCls } from '../components/toolButton';
+import BareButton from '../components/BareButton';
 import {
   CameraIcon,
+  CloseIcon,
   ImageIcon,
   PrintIcon,
   ShareIcon,
@@ -487,18 +489,16 @@ function PiramidePage() {
                 { name: origin.label },
               )}
             </span>
-            <button
-              type="button"
+            <BareButton
               onClick={() => {
                 setOrigin(undefined);
                 setOriginApplied(false);
               }}
-              aria-label={t('piramide.link.unlink')}
               title={t('piramide.link.unlink')}
-              className="shrink-0 rounded px-1 text-ink-soft transition hover:text-danger"
+              x="remove"
             >
-              ✕
-            </button>
+              <CloseIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </BareButton>
           </div>
         )}
 

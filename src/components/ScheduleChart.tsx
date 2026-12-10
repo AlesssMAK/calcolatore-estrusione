@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckIcon, CloseIcon, GanttIcon, HashIcon, MinusIcon, PlusIcon } from './ActionIcons';
+import BareButton from './BareButton';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { fmtPause, pauseColorHex } from '../lib/pauseReasons';
 import {
@@ -670,15 +671,14 @@ export default function ScheduleChart({
                 </button>
               </>
             )}
-            <button
-              type="button"
+            <BareButton
               onClick={() => setQuery('')}
               title={t('chart.clear')}
-              aria-label={t('chart.clear')}
-              className="flex h-8 w-8 shrink-0 items-center justify-center text-ink-soft transition hover:text-ink"
+              x="close"
+              className="mr-1"
             >
               <CloseIcon className="h-3.5 w-3.5" />
-            </button>
+            </BareButton>
           </>
         )}
       </div>

@@ -496,7 +496,7 @@ export default function SearchDialog({
           <BareButton
             onClick={onClose}
             title={t('search.close')}
-            iconCls="text-ink-soft group-hover/ib:text-ink group-focus-visible/ib:text-ink"
+          x="close"
           >
             <CloseIcon className="h-5 w-5" />
           </BareButton>

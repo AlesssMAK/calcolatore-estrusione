@@ -75,7 +75,7 @@ function HaltModal({
           <BareButton
             onClick={onClose}
             title={t('actions.close')}
-            iconCls="text-ink-soft group-hover/ib:text-ink group-focus-visible/ib:text-ink"
+            x="close"
             className="absolute top-2 right-2"
           >
             <CloseIcon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />

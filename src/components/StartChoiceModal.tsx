@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { format } from 'date-fns';
+import BareButton from './BareButton';
+import { CloseIcon } from './ActionIcons';
 
 /**
  * ▶ on a paused calc while the schedule has the line off or still warming up
@@ -56,14 +58,14 @@ export default function StartChoiceModal({
               {t('startChoice.text', { when })}
             </p>
           </div>
-          <button
-            type="button"
+          <BareButton
             onClick={() => onChoose(null)}
-            aria-label={t('startChoice.close')}
-            className="-mt-1 -mr-1 shrink-0 rounded p-1 text-xl leading-none text-ink-soft hover:text-ink"
+            title={t('startChoice.close')}
+            x="close"
+            className="-mt-1 -mr-1"
           >
-            ×
-          </button>
+            <CloseIcon className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
+          </BareButton>
         </div>
         <div className="flex flex-col-reverse gap-2 border-t border-neutral-100 px-4 py-3 sm:flex-row sm:justify-end sm:px-5">
           <button

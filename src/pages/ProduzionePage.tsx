@@ -62,7 +62,8 @@ const REFRESH_MS = 60_000;
  * list (×) by its author or an admin. The calcs finished by now: a block of
  * their own at the bottom, this week's (from Monday only in Completati).
  * «Grafico» (/produzione/grafico): every calc in production on one time
- * scale, a lane each — one taken off it, an order found by its number.
+ * scale, a lane each — one taken off it, an order found by its number. Also
+ * from the calculator's Produzione list (under Report): its ← goes back there.
  */
 export default function ProduzionePage() {
   const { t } = useTranslation();
@@ -70,6 +71,8 @@ export default function ProduzionePage() {
   const navigate = useNavigate();
   const { search, pathname, state } = useLocation();
   const chartOpen = pathname === '/produzione/grafico';
+  // The chart opened from the calculator (its Produzione list): ← Calcolo.
+  const chartFromCalc = (state as { from?: string } | null)?.from === 'calc';
   const [calcs, setCalcs] = useState<CompanyCalc[] | null>(null);
   const [now, setNow] = useState(() => new Date());
   // Now, the line's next closing, or a chosen day + time — as in the Report.
@@ -326,7 +329,7 @@ export default function ProduzionePage() {
           <ScheduleChart
             lanes={chartLanes}
             label={t('chart.lines', { count: chartLanes.length })}
-            backLabel={t('production.title')}
+            backLabel={chartFromCalc ? t('chart.back') : t('production.title')}
             hint={t('chart.hintProduction')}
             now={now}
             filters
@@ -439,7 +442,7 @@ export default function ProduzionePage() {
                           title={t('company.unpublish')}
                           onClick={() => void removeCalc(calc)}
                           disabled={busyId === calc.id}
-                          iconCls="text-ink-soft group-hover/ib:text-danger group-focus-visible/ib:text-danger"
+                        x="remove"
                         >
                           <CloseIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                         </BareButton>
@@ -544,7 +547,7 @@ function ProductionCard({
           title={t('company.unpublish')}
           onClick={onRemove}
           disabled={busy}
-          iconCls="text-ink-soft group-hover/ib:text-danger group-focus-visible/ib:text-danger"
+          x="remove"
           className="disabled:cursor-wait"
         >
           <CloseIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
