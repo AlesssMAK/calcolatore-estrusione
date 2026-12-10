@@ -48,13 +48,18 @@ const NO_SHIFTS: Shift[] = [];
 /** Room before the first moment and after the last (px). */
 const PAD = 14;
 
-// Down the page: the scale's column; in a lane the blocks, the gaps; a lane's
-// least width (several calcs) and the row of their names over them.
-const V = { axis: 60, block: 18, gap: 6, lane: 144, head: 30 };
-// Across: the scale's row; in a lane the blocks, the gaps, the orders (as
-// low as their words let them: three lines in a size); a calc's name over its
-// lane; under a calc, before the next one's name.
-const H = { axis: 50, block: 22, gap: 6, main: 96, head: 24, space: 22 };
+// Down the page: the scale's column; in a lane a block's name (in its frame,
+// beside its orders), the gaps; a lane's least width (several calcs) and its
+// most (as narrow as its words let it: an order's beside its sizes'); the row
+// of their names over them.
+const V = { axis: 60, block: 18, gap: 6, lane: 144, wide: 250, head: 30 };
+// Across: the scale's row; in a lane a block's name (in its frame, over its
+// orders), the gaps, the orders (as low as their words let them: three lines
+// in a size); a calc's name over its lane; under a calc, before the next one's
+// name.
+const H = { axis: 50, block: 18, gap: 6, main: 96, head: 24, space: 22 };
+/** A block's frame round its orders, past them (under across, beside down). */
+const FRAME_PAD = 4;
 /** The days' band: over the hours (across), beside them (down). */
 const DAY = 18;
 /** The shifts' band, under / beside the days' (when there are shifts). */
@@ -107,6 +112,10 @@ const MADE_FIG = 'bg-neutral-500/45';
 const MADE_BOX = 'bg-brand-600/12';
 /** (its dashed line across a stop) */
 const MADE_LINK = 'color-mix(in oklab, var(--color-brand-600) 55%, #737373)';
+
+/** The company's chart: every other calc on a light grey — told apart, not
+ *  shouting (under the scale's lines). */
+const ZEBRA = 'bg-neutral-100';
 
 /** A calc on the chart: a lane along the time. */
 export interface ChartLane {
@@ -876,14 +885,17 @@ export default function ScheduleChart({
   const L = horizontal ? H : V;
   const several = named && shown.length > 1;
   // Down the page: how wide a lane is (they share the box, each at least
-  // V.lane wide).
-  const laneW = several ? Math.max(V.lane, (boxW - axisW) / shown.length) : boxW - axisW;
+  // V.lane wide, at most V.wide — the rest of the box left empty).
+  const laneW = several
+    ? Math.max(V.lane, Math.min(V.wide, (boxW - axisW) / shown.length))
+    : Math.min(V.wide, boxW - axisW);
 
-  /** Where a lane's blocks and orders are across it. */
+  /** Where a lane's blocks and orders are across it: a block a frame round
+   *  its orders, its name in it before them. */
   const crossOf = (m: ChartModel) => {
     const hasBlocks = m.blocks.length > 0;
     const blockAt = L.gap;
-    const mainAt = blockAt + (hasBlocks ? L.block + L.gap : 0);
+    const mainAt = blockAt + (hasBlocks ? L.block : 0);
     return { hasBlocks, blockAt, mainAt, crossEnd: horizontal ? mainAt + H.main : null };
   };
   type Cross = ReturnType<typeof crossOf>;
@@ -1340,21 +1352,57 @@ export default function ScheduleChart({
     const { x } = look;
     return (
       <>
-        {/* The blocks, beside the orders. */}
-        {m.blocks.filter(inRange).map((b) => (
-          <div
-            key={b.n}
-            title={`${t('orders.block', { n: b.n })} · ${formatSpan(b.start, b.end)}`}
-            className={`pointer-events-none absolute flex overflow-hidden rounded border border-neutral-300 bg-neutral-100 text-[10px] font-semibold whitespace-nowrap text-ink-soft ${
-              horizontal ? 'items-center px-2' : 'flex-col items-center py-2'
-            } ${faint}`}
-            style={place(x, P(b.start), P(b.end), x.blockAt, x.blockAt + L.block)}
-          >
-            <span style={horizontal ? undefined : { writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>
-              {t('orders.block', { n: b.n })}
-            </span>
-          </div>
-        ))}
+        {/* The blocks: a frame round their orders (as in the form), its
+            name in it — staying in view along a long one. */}
+        {m.blocks.filter(inRange).map((b) => {
+          const name = `${t('orders.block', { n: b.n })} · ${t('orders.blockOrders', { count: b.orders })}`;
+          return (
+            <div
+              key={b.n}
+              aria-hidden
+              className={`pointer-events-none absolute overflow-clip rounded-lg border border-dashed border-neutral-300 ${faint}`}
+              style={
+                horizontal
+                  ? {
+                      left: P(b.start),
+                      width: Math.max(P(b.end) - P(b.start), 1),
+                      top: x.blockAt,
+                      height: (x.crossEnd ?? 0) + FRAME_PAD - x.blockAt,
+                    }
+                  : {
+                      top: P(b.start),
+                      height: Math.max(P(b.end) - P(b.start), 1),
+                      left: x.blockAt,
+                      right: V.gap - FRAME_PAD,
+                    }
+              }
+            >
+              {horizontal ? (
+                <div
+                  className="sticky left-0 w-max max-w-full px-2 text-[10px] font-semibold tracking-wide text-ink-soft uppercase"
+                  style={{ lineHeight: `${L.block - 1}px` }}
+                >
+                  <MarqueeText text={name} />
+                </div>
+              ) : (
+                <div
+                  className="sticky text-[10px] font-semibold tracking-wide whitespace-nowrap text-ink-soft uppercase"
+                  style={{
+                    top: top0,
+                    padding: '8px 0',
+                    width: L.block - 1,
+                    lineHeight: `${L.block - 1}px`,
+                    // (read from below, as the days' names)
+                    writingMode: 'vertical-rl',
+                    transform: 'rotate(180deg)',
+                  }}
+                >
+                  {name}
+                </div>
+              )}
+            </div>
+          );
+        })}
 
         {m.pieces.filter(inRange).map((p) => piece(l.key, look, p, m.stops))}
 
@@ -1649,9 +1697,22 @@ export default function ScheduleChart({
       )}
     </>
   );
-  // Across all the lanes: the ticks' lines, the days' (darker), now.
+  // Across all the lanes: the ticks' lines, the days' (darker), now — down
+  // the page over every other calc's grey (across: under the lane itself).
   const grid = (
     <>
+      {!horizontal &&
+        several &&
+        shown.map((l, k) =>
+          k % 2 ? (
+            <div
+              key={`z${l.key}`}
+              aria-hidden
+              className={`pointer-events-none absolute top-0 bottom-0 ${ZEBRA}`}
+              style={{ left: k * laneW, width: laneW }}
+            />
+          ) : null,
+        )}
       {ticks.map((k) => (
         <div
           key={k.at}
@@ -1717,10 +1778,15 @@ export default function ScheduleChart({
         {shown.map((l, k) => {
           const x = crossOf(l.model);
           return (
-            <div key={l.key} className={k > 0 ? 'border-t border-neutral-200' : ''}>
+            <div
+              key={l.key}
+              className={`${k > 0 ? 'border-t border-neutral-200' : ''} ${several && k % 2 ? ZEBRA : ''}`}
+            >
               {named && (
                 <div
-                  className="sticky left-0 z-[4] flex w-max max-w-[18rem] items-center bg-white/90 px-2"
+                  className={`sticky left-0 z-[4] flex w-max max-w-[18rem] items-center px-2 ${
+                    several && k % 2 ? 'bg-neutral-100/90' : 'bg-white/90'
+                  }`}
                   style={{ height: H.head }}
                 >
                   {laneName(l)}
@@ -1728,7 +1794,9 @@ export default function ScheduleChart({
               )}
               <div
                 className={`relative ${l.faded ? 'opacity-60' : ''}`}
-                style={{ height: (x.crossEnd ?? 0) + (named ? H.space : H.gap) }}
+                style={{
+                  height: (x.crossEnd ?? 0) + (x.hasBlocks ? FRAME_PAD : 0) + (named ? H.space : H.gap),
+                }}
               >
                 {laneBody(l)}
               </div>
@@ -1746,9 +1814,11 @@ export default function ScheduleChart({
           {shown.map((l, k) => (
             <div
               key={l.key}
-              className={`flex min-w-0 items-center overflow-hidden px-1.5 ${k > 0 ? 'border-l border-neutral-200' : ''}`}
+              className={`flex min-w-0 items-center overflow-hidden px-1.5 ${k > 0 ? 'border-l border-neutral-200' : ''} ${
+                several && k % 2 ? ZEBRA : ''
+              }`}
               // (as wide as the lane under it, whatever its name)
-              style={{ flex: '1 0 auto', width: several ? V.lane : 0 }}
+              style={{ flex: '0 0 auto', width: laneW }}
             >
               {laneName(l)}
             </div>
@@ -1765,7 +1835,7 @@ export default function ScheduleChart({
             <div
               key={l.key}
               className={`relative ${k > 0 ? 'border-l border-neutral-200' : ''} ${l.faded ? 'opacity-60' : ''}`}
-              style={{ flex: '1 0 auto', width: several ? V.lane : 0 }}
+              style={{ flex: '0 0 auto', width: laneW }}
             >
               {laneBody(l)}
             </div>

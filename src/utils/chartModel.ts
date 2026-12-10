@@ -104,6 +104,8 @@ export interface ChartBlock {
   n: number;
   start: Date;
   end: Date;
+  /** How many orders in it. */
+  orders: number;
 }
 
 export interface ChartModel {
@@ -500,6 +502,7 @@ export function chartModel(
         n: k + 1,
         start: new Date(Math.min(...mine.map((p) => t(p.start)))),
         end: new Date(Math.max(...mine.map((p) => t(p.end)))),
+        orders: new Set(mine.map((p) => p.n)).size,
       });
     });
   }
