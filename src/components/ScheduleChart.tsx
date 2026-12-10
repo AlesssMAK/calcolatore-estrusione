@@ -50,9 +50,9 @@ const PAD = 14;
 
 // Down the page: the scale's column; in a lane a block's name (in its frame,
 // beside its orders), the gaps; a lane's least width (several calcs) and its
-// most (narrow: an order's words beside its sizes', written down, running
-// when they don't fit); the row of their names over them.
-const V = { axis: 60, block: 18, gap: 10, lane: 144, wide: 170, head: 30 };
+// most (as narrow as its words let it: an order's beside its sizes'); the row
+// of their names over them.
+const V = { axis: 60, block: 18, gap: 6, lane: 144, wide: 250, head: 30 };
 // Across: the scale's row; in a lane a block's name (in its frame, over its
 // orders), the gaps, the orders (as low as their words let them: three lines
 // in a size); a calc's name over its lane; under a calc, before the next one's
@@ -64,13 +64,42 @@ const FRAME_PAD = 4;
 const DAY = 18;
 /** The shifts' band, under / beside the days' (when there are shifts). */
 const SHIFT_BAND = 13;
-/** Between two orders' figures (px): across, down the page. */
-const FIG_GAP = { h: 4, v: 10 };
+/** Between two orders' figures (px). */
+const FIG_GAP = 4;
 /** A size's white box in from its order's edge (px). */
 const INSET = 2;
-/** Down the page, words written down along the time (read from below, as
- *  the days' and the blocks' names). */
+/** Down the page, an order narrower than this (px): its words written down
+ *  it, beside its sizes. */
+const NARROW = 200;
+/** Words written down along the time (read from below, as the days' and the
+ *  blocks' names). */
 const DOWN: CSSProperties = { writingMode: 'vertical-rl', transform: 'rotate(180deg)' };
+let measurer: OffscreenCanvasRenderingContext2D | null | undefined;
+const widths = new Map<string, number>();
+/** How wide `text` is (px) in the page's font at `size` px (semibold:
+ *  `bold`) — about, where nothing measures it. */
+const textWidth = (text: string, size: number, bold: boolean) => {
+  const key = `${size}${bold ? 'b' : ''}|${text}`;
+  let w = widths.get(key);
+  if (w === undefined) {
+    if (measurer === undefined) {
+      measurer = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(1, 1).getContext('2d');
+    }
+    if (measurer) {
+      measurer.font = `${bold ? 600 : 400} ${size}px ${getComputedStyle(document.body).fontFamily}`;
+      w = measurer.measureText(text).width;
+    } else {
+      w = text.length * size * 0.55;
+    }
+    if (widths.size > 2000) widths.clear();
+    widths.set(key, w);
+  }
+  return w;
+};
+/** How many of a size's `words` show whole in `room` px (its measure
+ *  semibold at 11 px, the rest at `px`). */
+const whole = (words: string[], room: number, px: number) =>
+  words.filter((w, j) => textWidth(w, j === 0 ? 11 : px, j === 0) <= room).length;
 
 /** How long a stretch with nothing made is drawn at most (px) — a shift
  *  or two shown: as long as it is (no squeezing in so little time). */
@@ -921,16 +950,24 @@ export default function ScheduleChart({
   type Cross = ReturnType<typeof crossOf>;
 
   /** How a lane's orders are drawn: across, their words over their sizes
-   *  (`head` px of the figure); down the page, beside them (`side` px: half
-   *  of its `width`), written down. */
+   *  (`head` px of the figure); down the page, beside them (`side` px of
+   *  its `width`) — written down the lane (`strip`) when there's little
+   *  room. */
   const lookOf = (m: ChartModel) => {
     const x = crossOf(m);
     if (horizontal) {
       // (a line more: what's made of the one on the line)
-      return { x, head: 50, side: 0, width: 0 };
+      return { x, head: 50, side: 0, width: 0, strip: false };
     }
     const width = laneW - x.mainAt - V.gap;
-    return { x, head: 0, side: Math.round(width / 2), width };
+    const strip = width < NARROW;
+    return {
+      x,
+      head: 0,
+      side: strip ? 34 : Math.round(Math.min(Math.max(width * 0.42, 100), 190)),
+      width,
+      strip,
+    };
   };
   type Look = ReturnType<typeof lookOf>;
 
@@ -1038,7 +1075,7 @@ export default function ScheduleChart({
 
     const badge = (
       <span
-        className={`shrink-0 rounded text-[10px] leading-4 font-bold ${horizontal ? 'px-1' : 'py-1'} ${
+        className={`shrink-0 rounded px-1 text-[10px] leading-4 font-bold ${
           found ? 'bg-amber-300 text-ink' : 'bg-white text-brand-700'
         }`}
       >
@@ -1055,7 +1092,7 @@ export default function ScheduleChart({
     const range = `${startsAt} → ${endsAt}`;
     const work = t('chart.work', { time: dur(p.minutes) });
     // Its number and product in a line. What doesn't fit runs (as the
-    // project's names); written down the lane (`run` off): cut short.
+    // project's names) — written down the lane too.
     const titleWords = (
       <>
         {number && <span className="font-bold">{number}</span>}
@@ -1089,7 +1126,7 @@ export default function ScheduleChart({
       const p0 = P(g0);
       const p1 = P(g1);
       // (a gap between two orders' figures; none where it's torn)
-      const g = Math.min((horizontal ? FIG_GAP.h : FIG_GAP.v) / 2, (p1 - p0) / 4);
+      const g = Math.min(FIG_GAP / 2, (p1 - p0) / 4);
       const o0 = p0 + (before || edgeA ? 0 : g);
       const len = p1 - (after || edgeB ? 0 : g) - o0;
       /** Where a moment is in the figure. */
@@ -1123,14 +1160,21 @@ export default function ScheduleChart({
         key: string | number,
         a: number,
         b: number,
-        words: (lines: number) => string[],
+        words: (lines: number, down?: boolean) => string[],
         opts: { chart?: string; title?: string; fill?: string } = {},
       ) => {
         const c0 = Math.max(a + 1.5, INSET);
         const c1 = Math.max(Math.min(b - 1.5, len - INSET), c0 + 1);
-        // (lines one beside another down the page: as many as its width lets)
-        const tall = horizontal ? H.main - look.head - INSET : look.width - look.side - INSET - 8;
-        const lines = c1 - c0 < 18 ? [] : words(Math.floor((tall - 3) / 13));
+        const tall = horizontal ? H.main - look.head - INSET : c1 - c0;
+        const across = horizontal && c1 - c0 < 18 ? [] : words(Math.floor((tall - 3) / 13));
+        // Down the page a narrow box, long enough: written down it (lines one
+        // beside another, as many as its width lets), when more of its words
+        // show whole so.
+        const inside = look.width - look.side - INSET - 8;
+        const downs = horizontal || c1 - c0 < 24 ? [] : words(Math.floor((inside - 3) / 13), true);
+        const px = wide ? 11 : 10;
+        const down = downs.length > 0 && whole(downs, c1 - c0 - 8, px) > whole(across, inside, px);
+        const lines = down ? downs : across;
         return (
           <div
             key={key}
@@ -1150,10 +1194,10 @@ export default function ScheduleChart({
             {lines.length > 0 && (
               // In its middle — moving along a long one to stay in view.
               <div
-                className="sticky w-max max-w-full"
+                className={`sticky max-w-full ${horizontal || down ? 'w-max' : 'w-full'}`}
                 style={horizontal ? { left: 0, right: 0 } : { top: top0 + 2, bottom: 2 }}
               >
-                <div style={horizontal ? undefined : { ...DOWN, maxHeight: c1 - c0 - 6 }}>
+                <div style={down ? { ...DOWN, maxHeight: c1 - c0 - 6 } : undefined}>
                   {lines.map((w, j) => (
                     <div
                       key={j}
@@ -1163,7 +1207,7 @@ export default function ScheduleChart({
                           : 'text-[10px] text-ink-soft tabular-nums sm:text-[11px]'
                       }`}
                     >
-                      <MarqueeText center vertical={!horizontal} text={w} />
+                      <MarqueeText center vertical={down} text={w} />
                     </div>
                   ))}
                 </div>
@@ -1173,12 +1217,20 @@ export default function ScheduleChart({
         );
       };
       /** A size's words: its measure, from when to when, how long (of it in
-       *  this piece, when it's torn). */
+       *  this piece, when it's torn); in fewer lines (down the page, beside
+       *  the order's words or written down) its measure and how long in one. */
       const sizeWords = (c: { label: string; minutes: number; a: number; b: number; cut: boolean }) =>
-        (lines: number) => {
+        (lines: number, down = false) => {
           const span = fromTo(new Date(c.a), new Date(c.b));
           const long = dur(c.cut ? (c.b - c.a) / 60_000 : c.minutes);
-          return [c.label, span, t('chart.work', { time: long })].slice(0, Math.max(lines, 0));
+          if (horizontal || (look.strip && !down) || lines >= 3) {
+            return [c.label, span, t('chart.work', { time: long })].slice(0, Math.max(lines, 0));
+          }
+          return lines === 2
+            ? [`${c.label} · ${long}`, span]
+            : lines === 1
+              ? [`${c.label} · ${long}`]
+              : [];
         };
 
       const torn = before || after || edgeA || edgeB;
@@ -1200,23 +1252,48 @@ export default function ScheduleChart({
             </div>
           </div>
         );
-      } else {
-        // Beside its sizes, written down along it (read from below) in the
-        // middle, a line beside another — as many as its width lets; what's
-        // longer than it runs.
-        const down = (text: string, cls = 'text-[11px] leading-[14px] text-white/90 tabular-nums') => (
-          <div className={cls}>
-            <MarqueeText center vertical text={text} />
+      } else if (look.strip) {
+        // Little room across: written along the lane, read from below (as the
+        // days' and the blocks' names) — its number and product in a line,
+        // when and how long in the next; in the middle of it, staying in view
+        // along a long one; what's longer than it runs.
+        words = len >= 24 && (
+          <div
+            className="absolute top-0 bottom-0 left-0 flex flex-col items-center justify-center"
+            style={{ width: look.side }}
+          >
+            <div className="sticky text-white" style={{ top: top0 + 3, bottom: 3 }}>
+              <div style={{ ...DOWN, maxHeight: len - 8 }}>
+                {/* (the badge and the words in a line: the flex runs down it) */}
+                <div className="flex items-center justify-center gap-1 leading-4">
+                  {badge}
+                  <div className="min-h-0 text-[12px] sm:text-[13px]">
+                    <MarqueeText center vertical text={[p.orderNumber, p.product].filter(Boolean).join(' · ')}>
+                      {titleWords}
+                    </MarqueeText>
+                  </div>
+                </div>
+                <div className="text-[11px] leading-[14px] text-white/90 tabular-nums">
+                  <MarqueeText
+                    center
+                    vertical
+                    text={before ? goesOn : `${range} · ${work}${p.made ? ` · ✓ ${dur(p.made.minutes)}` : ''}`}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         );
+      } else {
+        // Beside its sizes, a line under another — as many as it has room
+        // for; in the middle of it, staying in view along a long one.
         const rows: [number, ReactNode][] = [
           [
             16,
-            // (the number and the badge in a line: the flex runs down)
-            <div className="flex items-center justify-center gap-1 leading-4">
+            <div className="flex min-w-0 items-center justify-center gap-1 leading-4">
               {badge}
-              <div className="min-h-0 text-[12px] font-bold sm:text-[13px]">
-                <MarqueeText center vertical text={p.orderNumber || p.product || ''}>
+              <div className="min-w-0 text-[13px] font-bold">
+                <MarqueeText center text={p.orderNumber || p.product || ''}>
                   {p.orderNumber ? number : p.product}
                 </MarqueeText>
               </div>
@@ -1224,36 +1301,45 @@ export default function ScheduleChart({
           ],
           ...((before
             ? [
-                [14, down(restarts)],
-                [14, down(until)],
+                [14, line(restarts)],
+                [14, line(until)],
               ]
             : [
                 ...(p.orderNumber && p.product
-                  ? [[14, down(p.product, 'text-[11px] leading-[14px] font-medium')]]
+                  ? [
+                      [
+                        14,
+                        <div className="text-[11px] leading-[14px] font-medium">
+                          <MarqueeText center text={p.product} />
+                        </div>,
+                      ],
+                    ]
                   : []),
-                [14, down(range)],
-                [14, down(work)],
-                ...(made ? [[14, down(made, 'text-[11px] leading-[14px] font-semibold tabular-nums')]] : []),
+                [14, line(startsAt)],
+                [14, line(endsAt)],
+                // (in two lines, when it's narrow)
+                [28, <div className="text-center text-[11px] leading-[14px] text-white/90">{work}</div>],
+                ...(made
+                  ? [[28, <div className="text-center text-[11px] leading-[14px] font-semibold">{made}</div>]]
+                  : []),
               ]) as [number, ReactNode][]),
         ];
-        let room = look.side - 6;
+        let room = len - 6;
         const fit: ReactNode[] = [];
         for (const [h, el] of rows) {
           if (h > room) break;
           room -= h;
           fit.push(el);
         }
-        words = len >= 24 && fit.length > 0 && (
+        words = fit.length > 0 && (
           <div
-            className="absolute top-0 bottom-0 left-0 flex flex-col items-center justify-center"
+            className="absolute top-0 bottom-0 left-0 flex flex-col justify-center"
             style={{ width: look.side }}
           >
-            <div className="sticky text-white" style={{ top: top0 + 3, bottom: 3 }}>
-              <div style={{ ...DOWN, maxHeight: len - 8 }}>
-                {fit.map((el, j) => (
-                  <Fragment key={j}>{el}</Fragment>
-                ))}
-              </div>
+            <div className="sticky px-1.5 py-0.5 text-white" style={{ top: top0, bottom: 0 }}>
+              {fit.map((el, j) => (
+                <Fragment key={j}>{el}</Fragment>
+              ))}
             </div>
           </div>
         );
