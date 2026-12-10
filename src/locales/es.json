@@ -433,7 +433,9 @@
     "orderEnd": "Fin del pedido",
     "calculate": "Recalcular",
     "paused": "En Pausa",
-    "afterPause": "Después de la pausa"
+    "afterPause": "Después de la pausa",
+    "waiting": "En espera de inicio",
+    "stopped": "Línea parada"
   },
   "company": {
     "connect": "Vincular Empresa",

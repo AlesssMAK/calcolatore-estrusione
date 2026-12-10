@@ -433,7 +433,9 @@
     "orderEnd": "Fine ordine",
     "calculate": "Ricalcola",
     "paused": "In Pausa",
-    "afterPause": "Dopo la pausa"
+    "afterPause": "Dopo la pausa",
+    "waiting": "In attesa di avvio",
+    "stopped": "Linea ferma"
   },
   "company": {
     "connect": "Collega Azienda",
