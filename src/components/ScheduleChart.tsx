@@ -33,6 +33,7 @@ import type { Span } from '../utils/lineStops';
 import { shiftRuns, type Shift } from '../lib/shifts';
 import { matchesAll, normalizeText, searchWords } from '../utils/search';
 import { flashJump } from '../utils/tapToJump';
+import MarqueeText from './MarqueeText';
 
 /** The scales, px an hour. */
 const ZOOM = [12, 24, 48, 96, 192, 384];
@@ -50,9 +51,10 @@ const PAD = 14;
 // Down the page: the scale's column; in a lane the blocks, the gaps; a lane's
 // least width (several calcs) and the row of their names over them.
 const V = { axis: 60, block: 18, gap: 6, lane: 144, head: 30 };
-// Across: the scale's row; in a lane the blocks, the gaps, the orders; a
-// calc's name over its lane.
-const H = { axis: 50, block: 22, gap: 6, main: 120, head: 24 };
+// Across: the scale's row; in a lane the blocks, the gaps, the orders (as
+// low as their words let them: three lines in a size); a calc's name over its
+// lane; under a calc, before the next one's name.
+const H = { axis: 50, block: 22, gap: 6, main: 96, head: 24, space: 22 };
 /** The days' band: over the hours (across), beside them (down). */
 const DAY = 18;
 /** The shifts' band, under / beside the days' (when there are shifts). */
@@ -97,6 +99,14 @@ function fitPx(
 
 /** A group's fill (Order.sizeGroupStyle.fill). */
 const GROUP_FILL = ['', 'bg-pink-50', 'bg-amber-50', 'bg-green-50'];
+
+/** What's made of an order (a done one: all of it): its red, duller — a
+ *  veil over the figure, a tint over its sizes; see-through, so the order's
+ *  hover and focus show on all of it. */
+const MADE_FIG = 'bg-neutral-500/45';
+const MADE_BOX = 'bg-brand-600/12';
+/** (its dashed line across a stop) */
+const MADE_LINK = 'color-mix(in oklab, var(--color-brand-600) 55%, #737373)';
 
 /** A calc on the chart: a lane along the time. */
 export interface ChartLane {
@@ -975,7 +985,7 @@ export default function ScheduleChart({
     return r;
   };
 
-  /** An order: a red figure (green, done), its sizes white boxes in it, each
+  /** An order: a red figure (duller where made), its sizes white boxes in it, each
    *  with its time; its number, product, from when to when over them (across)
    *  or beside them (down the page) — staying in view along a long one. Torn
    *  where the line stands still: a piece of it each side, the next saying
@@ -1003,7 +1013,7 @@ export default function ScheduleChart({
     const badge = (
       <span
         className={`shrink-0 rounded px-1 text-[10px] leading-4 font-bold ${
-          found ? 'bg-amber-300 text-ink' : p.done ? 'bg-white text-success' : 'bg-white text-brand-700'
+          found ? 'bg-amber-300 text-ink' : 'bg-white text-brand-700'
         }`}
       >
         {p.done ? '✓' : ''}#{p.n}
@@ -1018,22 +1028,36 @@ export default function ScheduleChart({
     const endsAt = t('chart.to', { when: dayTime(p.end) });
     const range = `${startsAt} → ${endsAt}`;
     const work = t('chart.work', { time: dur(p.minutes) });
-    // Its number and product in a line.
-    const title = (
+    // Its number and product in a line. What doesn't fit runs (as the
+    // project's names); written down the lane (`run` off): cut short.
+    const titleWords = (
+      <>
+        {number && <span className="font-bold">{number}</span>}
+        {number && p.product && ' · '}
+        {p.product && <span className="font-medium text-white/90">{p.product}</span>}
+      </>
+    );
+    const title = (run = true) => (
       <div className="flex min-w-0 items-center gap-1 leading-4">
         {badge}
-        <span className="truncate text-[12px] sm:text-[13px]">
-          {number && <span className="font-bold">{number}</span>}
-          {number && p.product && ' · '}
-          {p.product && <span className="font-medium text-white/90">{p.product}</span>}
-        </span>
+        {run ? (
+          <div className="min-w-0 text-[12px] sm:text-[13px]">
+            <MarqueeText text={[p.orderNumber, p.product].filter(Boolean).join(' · ')}>
+              {titleWords}
+            </MarqueeText>
+          </div>
+        ) : (
+          <span className="truncate text-[12px] sm:text-[13px]">{titleWords}</span>
+        )}
       </div>
     );
-    const line = (text: string, strong = false) => (
+    const line = (text: string, strong = false, run = true) => (
       <div
-        className={`truncate text-[11px] leading-[14px] tabular-nums ${strong ? 'font-semibold' : 'text-white/90'}`}
+        className={`text-[11px] leading-[14px] tabular-nums ${strong ? 'font-semibold' : 'text-white/90'} ${
+          run ? '' : 'truncate'
+        }`}
       >
-        {text}
+        {run ? <MarqueeText text={text} /> : text}
       </div>
     );
 
@@ -1068,7 +1092,11 @@ export default function ScheduleChart({
       // What's made of it, in this piece.
       const ma = p.made ? Math.max(ms(p.made.start), g0) : 0;
       const mb = p.made ? Math.min(ms(p.made.end), g1) : 0;
-      const madeHere = p.made && mb > ma ? { a: Math.max(at(ma), 0), b: Math.min(at(mb), len) } : null;
+      const madeHere = p.done
+        ? { a: 0, b: len }
+        : p.made && mb > ma
+          ? { a: Math.max(at(ma), 0), b: Math.min(at(mb), len) }
+          : null;
 
       /** A size's white box from `a` to `b` in the figure: as many of its
        *  words as it has room for (`words(lines)`). */
@@ -1108,13 +1136,13 @@ export default function ScheduleChart({
                 {lines.map((w, j) => (
                   <div
                     key={j}
-                    className={`truncate leading-[13px] ${
+                    className={`leading-[13px] ${
                       j === 0
                         ? 'text-[11px] font-semibold text-ink'
                         : 'text-[10px] text-ink-soft tabular-nums sm:text-[11px]'
                     }`}
                   >
-                    {w}
+                    <MarqueeText text={w} />
                   </div>
                 ))}
               </div>
@@ -1148,7 +1176,7 @@ export default function ScheduleChart({
       if (horizontal) {
         words = (
           <div className="sticky left-0 w-max max-w-full px-1.5 pt-1 text-white">
-            {title}
+            {title()}
             {line(before ? goesOn : range)}
             {!before && line(made ? `${work} · ${made}` : work, !!made)}
           </div>
@@ -1162,8 +1190,8 @@ export default function ScheduleChart({
               className="sticky max-h-full px-px py-1 text-white"
               style={{ top: top0, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
             >
-              {title}
-              {line(before ? goesOn : `${range} · ${work}${p.made ? ` · ✓ ${dur(p.made.minutes)}` : ''}`)}
+              {title(false)}
+              {line(before ? goesOn : `${range} · ${work}${p.made ? ` · ✓ ${dur(p.made.minutes)}` : ''}`, false, false)}
             </div>
           </div>
         );
@@ -1174,7 +1202,11 @@ export default function ScheduleChart({
             16,
             <div className="flex min-w-0 items-center gap-1 leading-4">
               {badge}
-              <span className="truncate text-[13px] font-bold">{p.orderNumber ? number : p.product}</span>
+              <div className="min-w-0 text-[13px] font-bold">
+                <MarqueeText text={p.orderNumber || p.product || ''}>
+                  {p.orderNumber ? number : p.product}
+                </MarqueeText>
+              </div>
             </div>,
           ],
           ...((before
@@ -1184,7 +1216,14 @@ export default function ScheduleChart({
               ]
             : [
                 ...(p.orderNumber && p.product
-                  ? [[14, <div className="truncate text-[11px] leading-[14px] font-medium">{p.product}</div>]]
+                  ? [
+                      [
+                        14,
+                        <div className="text-[11px] leading-[14px] font-medium">
+                          <MarqueeText text={p.product} />
+                        </div>,
+                      ],
+                    ]
                   : []),
                 [14, line(startsAt)],
                 [14, line(endsAt)],
@@ -1218,9 +1257,9 @@ export default function ScheduleChart({
           role="button"
           tabIndex={0}
           title={pieceTitle(p)}
-          className={`absolute cursor-pointer overflow-clip rounded-md transition focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:outline-none ${
-            torn ? '' : 'shadow-sm hover:shadow-md'
-          } ${p.done ? 'bg-success hover:brightness-110' : 'bg-brand-600 hover:bg-brand-700'} ${
+          className={`absolute cursor-pointer overflow-clip rounded-md bg-brand-600 transition hover:bg-brand-700 focus-visible:bg-brand-700 focus-visible:outline-none ${
+            torn ? '' : 'shadow-sm hover:shadow-md focus-visible:shadow-md'
+          } ${
             found ? 'z-[2] ring-[3px] ring-amber-400' : ''
           } ${searching && !found ? 'opacity-30' : ''}`}
           style={{
@@ -1229,11 +1268,11 @@ export default function ScheduleChart({
             ...fadeOut(edgeA, edgeB),
           }}
         >
-          {/* What's made of it already: green. */}
+          {/* What's made of it already (a done one: all of it): duller. */}
           {madeHere && (
             <div
               aria-hidden
-              className="pointer-events-none absolute bg-success"
+              className={`pointer-events-none absolute ${MADE_FIG}`}
               style={
                 horizontal
                   ? { left: madeHere.a, width: madeHere.b - madeHere.a, top: 0, bottom: 0 }
@@ -1280,7 +1319,7 @@ export default function ScheduleChart({
           {madeHere && (
             <div
               aria-hidden
-              className="pointer-events-none absolute bg-success/20"
+              className={`pointer-events-none absolute ${MADE_BOX}`}
               style={
                 horizontal
                   ? { left: madeHere.a, width: madeHere.b - madeHere.a, top: look.head, bottom: 0 }
@@ -1323,7 +1362,7 @@ export default function ScheduleChart({
             next, across the stop. */}
         {m.pieces.filter(inRange).flatMap((p) =>
           cutsOf(p, m.stops).map((c) => {
-            const color = p.done ? 'var(--color-success)' : 'var(--color-brand-600)';
+            const color = p.done ? MADE_LINK : 'var(--color-brand-600)';
             const off = searching && !lit.has(`${l.key}|${p.orderId}`);
             return (
               <div
@@ -1364,7 +1403,7 @@ export default function ScheduleChart({
               role="button"
               tabIndex={0}
               title={`⏸ ${name} · ${howLong}\n${formatSpan(q.start, q.end)}`}
-              className={`absolute flex cursor-pointer items-center gap-1 overflow-hidden rounded border border-dashed px-1.5 text-[10px] leading-3 text-ink transition hover:brightness-95 focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:outline-none sm:text-[11px] ${faint}`}
+              className={`absolute flex cursor-pointer items-center gap-1 overflow-hidden rounded border border-dashed px-1.5 text-[10px] leading-3 text-ink transition hover:brightness-95 focus-visible:brightness-95 focus-visible:outline-none sm:text-[11px] ${faint}`}
               style={{
                 // (in an order: over its sizes, beside its words)
                 ...(!q.inOrder
@@ -1380,8 +1419,8 @@ export default function ScheduleChart({
               {fits(p1 - p0) && (
                 <>
                   <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: hex }} />
-                  <span className="truncate">
-                    {name} · {howLong}
+                  <span className="min-w-0">
+                    <MarqueeText text={`${name} · ${howLong}`} />
                   </span>
                 </>
               )}
@@ -1421,11 +1460,13 @@ export default function ScheduleChart({
             >
               {!s.idle && (horizontal ? p1 - p0 >= 48 : p1 - p0 >= 30) && (
                 <span
-                  className="max-w-full truncate rounded px-1.5 py-0.5 text-white shadow-sm"
+                  className="block max-w-full min-w-0 overflow-hidden rounded px-1.5 py-0.5 text-white shadow-sm"
                   style={{ backgroundColor: hex }}
                 >
-                  <span className="font-semibold">{what}</span> · {dur(minutes)}
-                  <span className="block truncate">{t('chart.restarts', { when: dayTime(s.end) })}</span>
+                  <MarqueeText text={`${what} · ${dur(minutes)}`}>
+                    <span className="font-semibold">{what}</span> · {dur(minutes)}
+                  </MarqueeText>
+                  <MarqueeText text={t('chart.restarts', { when: dayTime(s.end) })} />
                 </span>
               )}
             </div>
@@ -1444,7 +1485,9 @@ export default function ScheduleChart({
       title={onOpenLane ? `${l.label ?? ''} — ${t('chart.openCalc')}` : l.label}
       className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold text-ink transition enabled:hover:text-brand-700"
     >
-      <span className="truncate">{l.label || '—'}</span>
+      <span className="min-w-0">
+        <MarqueeText text={l.label || '—'} />
+      </span>
       {l.note && (
         <span className="shrink-0 rounded bg-neutral-100 px-1 text-[10px] font-medium text-ink-soft">
           {l.note}
@@ -1598,7 +1641,7 @@ export default function ScheduleChart({
         ))}
       {nowIn && (
         <span
-          className="pointer-events-none absolute z-[1] rounded bg-sky-600 px-1 text-[10px] leading-4 font-semibold whitespace-nowrap text-white"
+          className="pointer-events-none absolute z-[1] rounded bg-ink px-1 text-[10px] leading-4 font-semibold whitespace-nowrap text-white"
           style={horizontal ? { left: P(now) + 2, bottom: 2 } : { left: DAY + shiftBand, top: P(now) - 7 }}
         >
           {t('chart.now')}
@@ -1651,11 +1694,11 @@ export default function ScheduleChart({
       ))}
     </>
   );
-  // (blue: the orders are red)
+  // (black: the orders are red)
   const nowLine = nowIn && (
     <div
       aria-hidden
-      className="pointer-events-none absolute z-[3] bg-sky-600"
+      className="pointer-events-none absolute z-[3] bg-ink"
       style={
         horizontal
           ? { left: P(now), width: 2, top: 0, bottom: 0 }
@@ -1685,7 +1728,7 @@ export default function ScheduleChart({
               )}
               <div
                 className={`relative ${l.faded ? 'opacity-60' : ''}`}
-                style={{ height: (x.crossEnd ?? 0) + H.gap }}
+                style={{ height: (x.crossEnd ?? 0) + (named ? H.space : H.gap) }}
               >
                 {laneBody(l)}
               </div>
