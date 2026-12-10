@@ -146,6 +146,8 @@ function computeActive(
     let length: number | undefined;
     let produced = 0;
     let total = 0;
+    // Its pallets / packages, as the results have them (a rate known).
+    let perUnit: ActiveModalInfo['perUnit'];
     if (sizes && sizes.length > 0) {
       sizeIdx = pick.size;
       const sd = sizes[sizeIdx];
@@ -154,6 +156,19 @@ function computeActive(
       produced = isProfiles
         ? (sd.producedProfiles ?? 0)
         : (sd.producedSheetsAtSize ?? 0);
+      if (sd.timePerUnitMin !== undefined && sd.totalUnits !== undefined) {
+        perUnit = {
+          mode: result.mode,
+          start: sd.start,
+          end: sd.end,
+          timePerUnitMin: sd.timePerUnitMin,
+          totalUnits: sd.totalUnits,
+          unitSheets: sd.unitSheets,
+          producedMinutes: sd.productionMinutes - sd.remainingMinutes,
+          windows: row.segments,
+          produced: (isProfiles ? sd.producedPackages : sd.producedPalletsAtSize) ?? 0,
+        };
+      }
     } else {
       // Single-size order: the count/length live on the order's sizes, and the
       // row only carries produced counts when some are done (else 0).
@@ -165,6 +180,19 @@ function computeActive(
       produced = isProfiles
         ? (row.producedProfiles ?? 0)
         : (row.producedSheets ?? 0);
+      if (row.timePerUnitMin !== undefined && row.totalUnits !== undefined) {
+        perUnit = {
+          mode: result.mode,
+          start: row.start,
+          end: row.end,
+          timePerUnitMin: row.timePerUnitMin,
+          totalUnits: row.totalUnits,
+          unitSheets: row.unitSheets,
+          producedMinutes: row.productionMinutes - row.remainingMinutes,
+          windows: row.segments,
+          produced: (isProfiles ? row.producedPackages : row.producedPallets) ?? 0,
+        };
+      }
     }
     // Multi-size: when this size ends, then the sizes still to come (in the
     // order they run) and when each ends.
@@ -197,6 +225,7 @@ function computeActive(
         startsAt: begin.getTime() > resultNow(result)
           ? { ...formatDateParts(begin, lang), again: produced > 0 || row.productionMinutes - row.remainingMinutes >= 0.5 }
           : undefined,
+        perUnit,
       },
       orderIdx: i,
       sizeIdx,
@@ -1028,18 +1057,11 @@ function CalculatorApp() {
     else openResults();
   };
 
-  // Jump from the modal to the active size in the form, then close the modal.
-  const goToActiveSize = () => {
-    if (!activeModal) return;
-    const { orderIdx, sizeIdx } = activeModal;
+  // From the modal to the calc's «Grafico».
+  const chartFromModal = () => {
     keepModalRef.current = false;
     setActiveModal(null);
-    window.requestAnimationFrame(() => {
-      const el =
-        document.getElementById(`size-${orderIdx}-${sizeIdx}`) ??
-        document.getElementById(`qty-${orderIdx}`);
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
+    openChart();
   };
 
   const viewOriginal = () => {
@@ -1901,8 +1923,8 @@ function CalculatorApp() {
             keepModalRef.current = false; // e.g. a recompute that didn't validate
             setActiveModal(null);
           }}
-          onGoToForm={goToActiveSize}
-          onGoToResult={result ? goToActiveResult : undefined}
+          onGoToResult={goToActiveResult}
+          onOpenChart={result ? chartFromModal : undefined}
           // Editable produced count — not on a read-only company calc, nor on
           // a total-meters order (no per-size count there).
           onSaveProduced={

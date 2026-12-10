@@ -451,8 +451,7 @@
   "activeModal": {
     "title": "Order in production",
     "size": "Size",
-    "tapToGo": "Tap to open the size",
-    "toResult": "Go to Result",
+    "tapToGo": "Tap to open the result",
     "edit": "Edit produced count",
     "sizeEnd": "Size ends",
     "orderEnd": "Order ends",

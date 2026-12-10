@@ -7,7 +7,9 @@ import ProducedEditor from './ProducedEditor';
 import type { RunningPause } from '../utils/pauseAt';
 import { formatDuration } from '../utils/format';
 import BareButton from './BareButton';
-import { CloseIcon } from './ActionIcons';
+import { CloseIcon, GanttIcon } from './ActionIcons';
+import PerUnitBlock from './PerUnitBlock';
+import type { CalculatorMode } from '../types';
 
 export interface ActiveModalInfo {
   /** Number of the order in production (the form's "#N"). */
@@ -37,16 +39,30 @@ export interface ActiveModalInfo {
   /** Not on the line yet: when it starts — or, some of it made, starts
    *  again (the calc waits for its start, the line stands still). */
   startsAt?: { date: string; time: string; again: boolean };
+  /** The active size's pallets / packages (its rate known): as the results
+   *  show them — made / all, how they're made up, when each is ready. */
+  perUnit?: {
+    mode: CalculatorMode;
+    start: Date;
+    end: Date;
+    timePerUnitMin: number;
+    totalUnits: number;
+    unitSheets?: number[];
+    producedMinutes: number;
+    windows?: ReadonlyArray<{ start: Date; end: Date }>;
+    /** Bancali / pacchi prodotti. */
+    produced: number;
+  };
 }
 
 interface Props {
   info: ActiveModalInfo;
   /** Close the modal (Esc / backdrop / ✕). */
   onClose: () => void;
-  /** Jump to the active size in the form (tap on the modal body). */
-  onGoToForm: () => void;
-  /** Its button: the order's result (results page, at that order). */
-  onGoToResult?: () => void;
+  /** A tap on it: the order in the calc's results (a light flash on it). */
+  onGoToResult: () => void;
+  /** Its button: the calc's «Grafico». */
+  onOpenChart?: () => void;
   /** Set the produced count of the active size and recompute. Absent → the
    *  count is shown read-only (total-meters orders, view-only company calcs). */
   onSaveProduced?: (produced: number) => void;
@@ -54,14 +70,14 @@ interface Props {
 }
 
 /** Shown once when a saved calc is opened: what size of which order is being
- *  produced now, how much is done and when it finishes. Tapping the body jumps
- *  to that size in the form, its button to the order's result; Esc / backdrop
- *  / ✕ close it. */
+ *  produced now, how much is done and when it finishes (its pallets too).
+ *  Tapping the body jumps to the order's result, its button opens the
+ *  «Grafico»; Esc / backdrop / ✕ close it. */
 function ActiveOrderModal({
   info,
   onClose,
-  onGoToForm,
   onGoToResult,
+  onOpenChart,
   onSaveProduced,
   t,
 }: Props) {
@@ -104,15 +120,15 @@ function ActiveOrderModal({
         tabIndex={0}
         onClick={(e) => {
           e.stopPropagation();
-          onGoToForm();
+          onGoToResult();
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onGoToForm();
+            onGoToResult();
           }
         }}
-        className="relative w-full max-w-sm cursor-pointer rounded-xl border border-neutral-200 bg-white p-5 text-left shadow-xl transition hover:border-brand-300"
+        className="relative max-h-full w-full max-w-sm cursor-pointer overflow-y-auto rounded-xl border border-neutral-200 bg-white p-5 text-left shadow-xl transition hover:border-brand-300"
       >
         <BareButton
           onClick={(e) => {
@@ -216,6 +232,17 @@ function ActiveOrderModal({
               }
             />
           )}
+          {info.perUnit && (
+            <Row
+              label={t(
+                info.perUnit.mode === 'profiles'
+                  ? 'orders.advanced.packagesProduced'
+                  : 'orders.advanced.palletsProduced',
+              )}
+              value={`${info.perUnit.produced} / ${info.perUnit.totalUnits}`}
+              nowrap
+            />
+          )}
           {info.sizeEnd && (
             <Row
               label={t('activeModal.sizeEnd')}
@@ -259,21 +286,42 @@ function ActiveOrderModal({
           />
         </dl>
 
-        {onGoToResult && (
+        {info.perUnit && (
+          // Its own taps / keys (the list, «Bancale №») stay in it.
+          <div
+            className="cursor-auto"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <PerUnitBlock
+              start={info.perUnit.start}
+              end={info.perUnit.end}
+              timePerUnitMin={info.perUnit.timePerUnitMin}
+              totalUnits={info.perUnit.totalUnits}
+              unitSheets={info.perUnit.unitSheets}
+              producedMinutes={info.perUnit.producedMinutes}
+              mode={info.perUnit.mode}
+              windows={info.perUnit.windows}
+              t={t}
+            />
+          </div>
+        )}
+
+        {onOpenChart && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onGoToResult();
+              onOpenChart();
             }}
-            className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-ink-soft shadow-sm transition hover:border-brand-500 hover:text-brand-600"
+            className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-ink shadow-sm transition hover:border-brand-500 hover:text-brand-600 focus:outline-none focus-visible:border-brand-500 focus-visible:text-brand-600"
           >
-            <span aria-hidden>📊</span>
-            <span>{t('activeModal.toResult')}</span>
+            <GanttIcon className="h-4 w-4 text-brand-600" />
+            <span>{t('chart.open')}</span>
           </button>
         )}
         <p
-          className={`${onGoToResult ? 'mt-2' : 'mt-4'} text-center text-xs font-medium text-brand-700`}
+          className={`${onOpenChart ? 'mt-2' : 'mt-4'} text-center text-xs font-medium text-brand-700`}
         >
           {t('activeModal.tapToGo')}
         </p>
