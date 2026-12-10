@@ -13,6 +13,9 @@ interface Props {
   timePerUnitMin: number;
   /** Total number of units for this slot (full order, incl. already produced). */
   totalUnits: number;
+  /** Pallets: the sheets on each (they may differ — 3 × 52 + 3 × 50); the
+   *  first one's take `timePerUnitMin`. None: all alike, the last short. */
+  unitSheets?: number[];
   /** Minutes already produced (full order production − remaining). Shifts the
    *  first ready-times earlier and skips units finished before `start`. */
   producedMinutes: number;
@@ -42,6 +45,7 @@ function UnitsTimeline({
   end,
   timePerUnitMin,
   totalUnits,
+  unitSheets,
   producedMinutes,
   kind,
   windows,
@@ -57,11 +61,21 @@ function UnitsTimeline({
   const labelOne = t(`results.${kind}.one`);
   const labelMany = t(`results.${kind}.many`);
 
+  // Production minutes until unit N is done: N alike, or (pallets not all
+  // alike) the sheets on the first N at the first one's pace.
+  const perSheet =
+    unitSheets && unitSheets[0] > 0 ? timePerUnitMin / unitSheets[0] : 0;
+  const minutesTo = (n: number) => {
+    if (!unitSheets || !perSheet) return n * timePerUnitMin;
+    let sheets = 0;
+    for (let i = 0; i < Math.min(n, unitSheets.length); i++) sheets += unitSheets[i];
+    return sheets * perSheet;
+  };
   // Units already fully produced before `start` are skipped; the list runs
   // from the first not-yet-finished unit to the last.
-  const producedUnits =
-    timePerUnitMin > 0 ? Math.max(0, producedMinutes / timePerUnitMin) : 0;
-  const firstUnit = Math.min(totalUnits, Math.floor(producedUnits) + 1);
+  const produced = Math.max(0, producedMinutes);
+  let firstUnit = 1;
+  while (firstUnit < totalUnits && minutesTo(firstUnit) <= produced + 1e-9) firstUnit++;
   const remainingUnits = Math.max(0, totalUnits - firstUnit + 1);
 
   // The "Mostra altri" cursor never shrinks the list — increasing pageSize
@@ -69,14 +83,14 @@ function UnitsTimeline({
   const visibleCount = Math.min(pageSize, remainingUnits);
 
   // Ready-time of unit N (when it's finished). Already-produced pieces shift
-  // it earlier; the last unit is partial, so it's pinned to the order's end.
+  // it earlier; the last unit is pinned to the order's end (often partial).
   // Production minutes are walked along the real windows → exact across stops.
   const readyTimeFor = (unitNumber: number): Date =>
     unitNumber >= totalUnits
       ? end
       : advanceAlongWindows(
           start,
-          Math.max(0, unitNumber - producedUnits) * timePerUnitMin,
+          Math.max(0, minutesTo(unitNumber) - produced),
           windows,
         );
 
@@ -87,7 +101,7 @@ function UnitsTimeline({
         return { n, at: readyTimeFor(n) };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [start, end, timePerUnitMin, producedUnits, firstUnit, visibleCount, windows],
+    [start, end, timePerUnitMin, unitSheets, produced, firstUnit, visibleCount, windows],
   );
 
   // Numeric input handler: clamp to [1, totalUnits], live preview.
@@ -104,6 +118,8 @@ function UnitsTimeline({
   const queryResultAt = queryValid ? readyTimeFor(queryNum) : null;
 
   const remainingInList = remainingUnits - visibleCount;
+  // Pallets not all alike: each one's sheets beside it.
+  const mixed = !!unitSheets && unitSheets.some((s) => s !== unitSheets[0]);
 
   return (
     <div className="mt-1">
@@ -157,6 +173,11 @@ function UnitsTimeline({
               >
                 <span className="font-medium text-ink">
                   {labelOne} #{n}
+                  {mixed && (
+                    <span className="ml-1 font-normal text-ink-soft">
+                      · {unitSheets[n - 1]}
+                    </span>
+                  )}
                 </span>
                 <span className="font-mono text-ink-soft">
                   {formatShortDateTime(at, lang)}
@@ -196,9 +217,11 @@ function UnitsTimeline({
             </div>
           )}
 
-          <p className="mt-2 text-[10px] text-ink-soft">
-            {t('results.timePerUnit')}: {formatDuration(timePerUnitMin, units)}
-          </p>
+          {!mixed && (
+            <p className="mt-2 text-[10px] text-ink-soft">
+              {t('results.timePerUnit')}: {formatDuration(timePerUnitMin, units)}
+            </p>
+          )}
         </div>
       )}
     </div>

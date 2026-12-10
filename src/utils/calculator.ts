@@ -18,6 +18,7 @@ import type {
 import { differsFromNatural, resolveSequence, type SeqStep } from './queue';
 import { blockIndexes, isGapEnabled } from './blocks';
 import { lineStops } from './lineStops';
+import { palletPlan, palletsReached, sheetsOnPallets } from './palletPlan';
 
 export function sumEntries(entries: ProducedEntry[] | undefined): number {
   if (!entries) return 0;
@@ -945,9 +946,28 @@ export function calculateProducedSheets(
   const perPalletSum = sumEntries(order.sheetsPerPallet);
   const sheetsPerPallet = perPalletSum > 0 ? perPalletSum : undefined;
 
+  // In useTotalLength mode, total sheets count is unknown when batches have
+  // different lengths; only producedLengthM is well-defined.
+  const totalSheets = order.useTotalLength
+    ? undefined
+    : calculateTotalProfiles(order);
+  // A one-size order: its pallets as planned (the rest spread on them, its
+  // own composition) — not all `sheetsPerPallet`, the last one short.
+  const size0 = !order.useTotalLength && order.sizes?.length === 1 ? order.sizes[0] : undefined;
+  const plan = size0
+    ? palletPlan(
+        totalSheets,
+        firstNonZeroForSize(order.sheetsPerPallet, 0) || sheetsPerPallet,
+        size0.sheetsPerRow,
+        size0.palletRows,
+      )
+    : null;
+
   let producedSheets = 0;
   if (sheetsEntered > 0) {
     producedSheets = sheetsEntered;
+  } else if (palletsEntered > 0 && plan) {
+    producedSheets = sheetsOnPallets(plan, palletsEntered);
   } else if (palletsEntered > 0 && sheetsPerPallet) {
     producedSheets = palletsEntered * sheetsPerPallet;
   }
@@ -956,32 +976,30 @@ export function calculateProducedSheets(
     producedSheets === 0 &&
     sheetsEntered === 0 &&
     palletsEntered === 0 &&
-    !sheetsPerPallet
+    !sheetsPerPallet &&
+    !plan
   ) {
     return undefined;
   }
-
-  // In useTotalLength mode, total sheets count is unknown when batches have
-  // different lengths; only producedLengthM is well-defined.
-  const totalSheets = order.useTotalLength
-    ? undefined
-    : calculateTotalProfiles(order);
 
   const cappedProduced =
     totalSheets !== undefined
       ? Math.min(producedSheets, totalSheets)
       : producedSheets;
 
-  const producedPallets = sheetsPerPallet
-    ? Math.ceil(cappedProduced / sheetsPerPallet)
-    : undefined;
+  const producedPallets = plan
+    ? palletsReached(plan, cappedProduced)
+    : sheetsPerPallet
+      ? Math.ceil(cappedProduced / sheetsPerPallet)
+      : undefined;
 
   const remainingSheets =
     totalSheets !== undefined
       ? Math.max(0, totalSheets - cappedProduced)
       : undefined;
-  const remainingPallets =
-    totalSheets !== undefined && sheetsPerPallet
+  const remainingPallets = plan
+    ? Math.max(0, plan.length - (producedPallets ?? 0))
+    : totalSheets !== undefined && sheetsPerPallet
       ? Math.max(
           0,
           Math.ceil(totalSheets / sheetsPerPallet) - (producedPallets ?? 0),
@@ -1318,8 +1336,12 @@ export function calculateSchedule(
     let sizeDetails: Omit<ScheduledSizeDetail, 'start' | 'end'>[] | undefined;
     if (!order.useTotalLength && order.sizes && order.sizes.length > 1) {
       sizeDetails = [];
+      // «Lastre per Fila»: a size without one, the previous size's.
+      let lastPerRow = 1;
       for (let i = 0; i < order.sizes.length; i++) {
         const sz = order.sizes[i];
+        const perRowI = sz?.sheetsPerRow ?? lastPerRow;
+        lastPerRow = perRowI;
         const sheetsI = sz?.sheets ?? 0;
         const lengthI = sz?.length ?? 0;
         const metersI = (sheetsI * lengthI) / 1000;
@@ -1338,6 +1360,8 @@ export function calculateSchedule(
         let remainingSheetsI: number | undefined;
         let remainingPalletsI: number | undefined;
         let perPalletI: number | undefined;
+        // Its pallets (sheets each), as they come off the line.
+        let planI: number[] | null = null;
         let sizeFraction = 0;
 
         if (mode === 'profiles') {
@@ -1376,17 +1400,23 @@ export function calculateSchedule(
           perPalletI =
             perPalletEnt > 0 ? perPalletEnt : lastSheetsPerPallet;
           if (perPalletI && perPalletI > 0) lastSheetsPerPallet = perPalletI;
+          planI = palletPlan(sheetsI, perPalletI, perRowI, sz?.palletRows);
           let effSheetsI = 0;
           if (sheetsEnt > 0) {
             effSheetsI = sheetsEnt;
+          } else if (palletsEnt > 0 && planI) {
+            effSheetsI = sheetsOnPallets(planI, palletsEnt);
           } else if (palletsEnt > 0 && perPalletI) {
             effSheetsI = palletsEnt * perPalletI;
           }
-          if (effSheetsI > 0 || palletsEnt > 0 || perPalletI) {
+          if (effSheetsI > 0 || palletsEnt > 0 || perPalletI || planI) {
             const cappedI =
               sheetsI > 0 ? Math.min(effSheetsI, sheetsI) : effSheetsI;
             producedSheetsI = cappedI;
-            if (perPalletI) {
+            if (planI) {
+              producedPalletsI = palletsReached(planI, cappedI);
+              remainingPalletsI = Math.max(0, planI.length - producedPalletsI);
+            } else if (perPalletI) {
               producedPalletsI = Math.ceil(cappedI / perPalletI);
               if (sheetsI > 0) {
                 const totalPalI = Math.ceil(sheetsI / perPalletI);
@@ -1410,15 +1440,10 @@ export function calculateSchedule(
         if (mode === 'profiles' && ppI && ppI > 0 && lengthI > 0 && sheetsI > 0) {
           timePerUnitMinI = (ppI * lengthI) / 1000 / effectiveSpeed;
           totalUnitsI = Math.ceil(sheetsI / ppI);
-        } else if (
-          mode === 'sheets' &&
-          perPalletI &&
-          perPalletI > 0 &&
-          lengthI > 0 &&
-          sheetsI > 0
-        ) {
-          timePerUnitMinI = (perPalletI * lengthI) / 1000 / effectiveSpeed;
-          totalUnitsI = Math.ceil(sheetsI / perPalletI);
+        } else if (mode === 'sheets' && planI && lengthI > 0 && effectiveSpeed > 0) {
+          // (its first pallet's — they may differ: unitSheets)
+          timePerUnitMinI = (planI[0] * lengthI) / 1000 / effectiveSpeed;
+          totalUnitsI = planI.length;
         }
 
         sizeDetails.push({
@@ -1440,6 +1465,7 @@ export function calculateSchedule(
           remainingPalletsAtSize: remainingPalletsI,
           timePerUnitMin: timePerUnitMinI,
           totalUnits: totalUnitsI,
+          unitSheets: totalUnitsI !== undefined && mode === 'sheets' && planI ? planI : undefined,
         });
       }
     }
@@ -1458,6 +1484,7 @@ export function calculateSchedule(
     // Multi-size orders carry per-size values inside sizeDetails instead.
     let timePerUnitMinRow: number | undefined;
     let totalUnitsRow: number | undefined;
+    let unitSheetsRow: number[] | undefined;
     const sizesArr = order.sizes ?? [];
     if (!order.useTotalLength && sizesArr.length === 1 && effectiveSpeed > 0) {
       const sz0 = sizesArr[0];
@@ -1474,9 +1501,11 @@ export function calculateSchedule(
           const perPallet0 =
             firstNonZeroForSize(order.sheetsPerPallet, 0) ||
             lastSheetsPerPallet;
-          if (perPallet0 && perPallet0 > 0) {
-            timePerUnitMinRow = (perPallet0 * length0) / 1000 / effectiveSpeed;
-            totalUnitsRow = Math.ceil(sheets0 / perPallet0);
+          const plan0 = palletPlan(sheets0, perPallet0, sz0?.sheetsPerRow, sz0?.palletRows);
+          if (plan0) {
+            timePerUnitMinRow = (plan0[0] * length0) / 1000 / effectiveSpeed;
+            totalUnitsRow = plan0.length;
+            unitSheetsRow = plan0;
           }
         }
       }
@@ -1512,6 +1541,7 @@ export function calculateSchedule(
         remainingLengthM,
         timePerUnitMin: timePerUnitMinRow,
         totalUnits: totalUnitsRow,
+        unitSheets: unitSheetsRow,
       },
     });
   });
