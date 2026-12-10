@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -43,7 +44,9 @@ import OrderNumberTag from './OrderNumberTag';
 import SortableItem, { type SortableRenderArgs } from './SortableItem';
 import type { TFunction } from 'i18next';
 import type { FormValues } from '../formSchema';
-import type { CalculatorMode } from '../types';
+import type { CalculatorMode, Order, ScheduledOrder } from '../types';
+import { restoreIntoBlocks } from '../utils/advance';
+import { completeIn, uncompleteIn, unrestoreIn } from '../utils/organizeStage';
 import { genId, makeEmptyOrder, makeEmptySize } from '../utils/defaults';
 import {
   SIZE_ENTRY_GROUPS,
@@ -288,10 +291,15 @@ interface Props {
   /** 🔀 «Ordine Coda» in the header: save a custom production order of the
    *  sizes (and recompute). None: no button (a read-only calc). `made`: the
    *  orders made in «Organizza» meanwhile (then shown in the form). */
-  onApplyQueue?: (seq: SeqStep[], made?: string[]) => void;
+  onApplyQueue?: (seq: SeqStep[], made?: string[], back?: string[]) => void;
   /** «Organizza › Disposizione» applied — `made`: the orders made there
-   *  (computed with them, then shown in the form). */
-  onLayoutApplied?: (made: string[]) => void;
+   *  (computed with them, then shown in the form); `back`: completed ones
+   *  brought back (out of the completed list). */
+  onLayoutApplied?: (made: string[], back?: string[]) => void;
+  /** The completed orders of a tracked calc: in «Organizza», to bring back. */
+  completed?: ScheduledOrder[];
+  /** Hands up a way to open «Organizza» on them (null: none here). */
+  registerOrganize?: (open: (() => void) | null) => void;
 }
 
 /** A product picked / typed for an order: a catalog one carries its parameters. */
@@ -314,6 +322,8 @@ function OrdersList({
   revealOrder,
   onApplyQueue,
   onLayoutApplied,
+  completed = [],
+  registerOrganize,
 }: Props) {
   'use no memo';
   // Orders the user manually expanded from their collapsed summary.
@@ -895,18 +905,74 @@ function OrdersList({
     FormValues['orders'] | null
   >(null);
   const [organizeRev, setOrganizeRev] = useState(0);
-  const openOrganize = () => {
+  // Completed orders brought back there (`organizeBack`) and orders marked
+  // made (`organizeDone`): done to the form at once, kept with «Applica».
+  const [organizeBack, setOrganizeBack] = useState<string[]>([]);
+  const [organizeDone, setOrganizeDone] = useState<string[]>([]);
+  const [completedOpen, setCompletedOpen] = useState(false);
+  const openOrganize = useCallback((showCompleted = false) => {
     setOrganizeNew(null);
     setOrganizeMade([]);
     setOrganizeBase(null);
+    setOrganizeBack([]);
+    setOrganizeDone([]);
+    setCompletedOpen(showCompleted);
     setOrganizeOpen(true);
-  };
+  }, []);
   const closeOrganize = () => {
     setOrganizeNew(null);
     setOrganizeMade([]);
     setOrganizeBase(null);
+    setOrganizeBack([]);
+    setOrganizeDone([]);
     setOrganizeOpen(false);
   };
+  // Something done to the form from «Organizza»: what's moved there first,
+  // the orders as they were kept (to come back without «Applica»), then a
+  // fresh dialog on the form as it now is.
+  const stageInOrganize = (
+    layout: Layout | null,
+    change: (orders: FormValues['orders']) => FormValues['orders'],
+  ) => {
+    if (!organizeBase) setOrganizeBase(structuredClone(getValues('orders')));
+    if (layout) applyLayout(...layout);
+    replace(change(getValues('orders')));
+    setOrganizeRev((r) => r + 1);
+  };
+  // ↩ completed ones back, each into its block.
+  const backInOrganize = (ids: string[], layout: Layout | null) => {
+    const rows = completed.filter(
+      (r) => ids.includes(r.order.id) && !organizeBack.includes(r.order.id),
+    );
+    if (rows.length === 0) return;
+    stageInOrganize(
+      layout,
+      (orders) =>
+        restoreIntoBlocks(orders as Order[], rows, completed, gapMode) as FormValues['orders'],
+    );
+    setOrganizeBack((b) => [...b, ...rows.map((r) => r.order.id)]);
+  };
+  // ✓ an order made all; on one so marked / brought back: taken back.
+  const doneInOrganize = (id: string, layout: Layout | null) => {
+    if (organizeBack.includes(id)) {
+      stageInOrganize(layout, (orders) => unrestoreIn(orders, id, gapMode));
+      setOrganizeBack((b) => b.filter((x) => x !== id));
+    } else if (organizeDone.includes(id)) {
+      const base = organizeBase ?? [];
+      stageInOrganize(layout, (orders) => uncompleteIn(orders, id, base, mode));
+      setOrganizeDone((d) => d.filter((x) => x !== id));
+    } else {
+      stageInOrganize(layout, (orders) => completeIn(orders, id, mode));
+      setOrganizeDone((d) => [...d, id]);
+      setCompletedOpen(true);
+    }
+  };
+  // From the results' «↩ Ripristina»: open on the completed ones.
+  useEffect(() => {
+    if (!registerOrganize || !showOrganize) return;
+    registerOrganize(() => openOrganize(true));
+    return () => registerOrganize(null);
+  }, [registerOrganize, showOrganize, openOrganize]);
   const discardOrganize = () => {
     if (organizeBase) replace(organizeBase);
     closeOrganize();
@@ -1399,7 +1465,7 @@ function OrdersList({
           onApplyLayout={(layout) => {
             if (layout) applyLayout(...layout);
             closeOrganize();
-            onLayoutApplied?.(organizeMade);
+            onLayoutApplied?.(organizeMade, organizeBack);
           }}
           onAddOrder={addInOrganize}
           newOrder={newOrderCard}
@@ -1412,8 +1478,15 @@ function OrdersList({
           pending={!!organizeBase}
           onApplyQueue={(seq) => {
             closeOrganize();
-            onApplyQueue(seq, organizeMade);
+            onApplyQueue(seq, organizeMade, organizeBack);
           }}
+          completed={completed.filter((r) => !organizeBack.includes(r.order.id))}
+          completedOpen={completedOpen}
+          onToggleCompleted={() => setCompletedOpen((v) => !v)}
+          onRestore={backInOrganize}
+          onComplete={onComplete ? doneInOrganize : undefined}
+          restored={organizeBack}
+          done={organizeDone}
         />
       )}
 

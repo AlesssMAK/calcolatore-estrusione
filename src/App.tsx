@@ -90,7 +90,6 @@ import {
 } from './lib/savedEdit';
 import {
   buildAdvancedCalc,
-  restoreIntoBlocks,
   type AdvancedCalc,
 } from './utils/advance';
 import { buildEmptyDefaults, makeEmptyOrder } from './utils/defaults';
@@ -308,6 +307,8 @@ function CalculatorApp() {
   const completeRef = useRef<
     ((orderId: string, sizeIdx?: number) => void) | null
   >(null);
+  // The form's «Organizza», opened on the completed orders.
+  const organizeRef = useRef<(() => void) | null>(null);
   // The synced calc on screen as this device last had it in step with the
   // shared document (opened, pulled, written): what it changed since is what
   // a write carries over a newer version (pushSavedToShared).
@@ -1070,40 +1071,6 @@ function CalculatorApp() {
     scrollToTop();
   };
 
-  // Bring completed orders back into the form (they weren't actually done).
-  // Their produced fields are cleared so the operator re-enters the real state;
-  // the speed they ran at comes with them. Each goes back into its own block
-  // (a finished block comes back first in the queue). Remounts the form, so
-  // unsaved edits to other fields are reset.
-  const restoreCompleted = (rows: ScheduledOrder[]) => {
-    if (rows.length === 0) return;
-    setRestoredValues((prev) => {
-      const settings =
-        prev?.settings ??
-        ({ startMode: 'now', gapMode: 'continuous' } as FormValues['settings']);
-      return {
-        settings,
-        orders: restoreIntoBlocks(
-          prev?.orders ?? [],
-          rows,
-          completedRows,
-          settings.gapMode,
-        ) as FormValues['orders'],
-      };
-    });
-    const restoredIds = new Set(rows.map((r) => r.order.id));
-    setCompletedRows((prev) => prev.filter((r) => !restoredIds.has(r.order.id)));
-    setMountState('unsaved'); // not saved until the next "Calcola"
-    setFormKey((k) => k + 1);
-    // From the results: to the form, on the order(s) brought back.
-    openOrdersInForm([...restoredIds]);
-  };
-
-  const restoreOneCompleted = () => {
-    const last = completedRows[completedRows.length - 1];
-    if (last) restoreCompleted([last]);
-  };
-  const restoreAllCompleted = () => restoreCompleted(completedRows);
 
   // Publish / unpublish a saved entry to the company shared list. Ensures the
   // entry is synced (creates the shared doc + token if needed), enforces the
@@ -1755,6 +1722,9 @@ function CalculatorApp() {
             registerHasEdits={(fn) => {
               formHasEditsRef.current = fn;
             }}
+            registerOrganize={(fn) => {
+              organizeRef.current = fn;
+            }}
             freshen={freshen}
             chartOpen={chartOpen}
             openResultFor={openResultFor}
@@ -1852,8 +1822,7 @@ function CalculatorApp() {
             {completedRows.length > 0 && !readOnly && (
               <RestoreCompletedButton
                 count={completedRows.length}
-                onRestoreOne={restoreOneCompleted}
-                onRestoreAll={restoreAllCompleted}
+                onOpen={() => organizeRef.current?.()}
               />
             )}
             {restoreAdvanceError && (
