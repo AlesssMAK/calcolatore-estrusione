@@ -1,5 +1,13 @@
 {
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+  "crons": [
+    { "path": "/api/keepalive", "schedule": "0 1 * * *" },
+    { "path": "/api/keepalive", "schedule": "0 5 * * *" },
+    { "path": "/api/keepalive", "schedule": "0 9 * * *" },
+    { "path": "/api/keepalive", "schedule": "0 13 * * *" },
+    { "path": "/api/keepalive", "schedule": "0 17 * * *" },
+    { "path": "/api/keepalive", "schedule": "0 21 * * *" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
